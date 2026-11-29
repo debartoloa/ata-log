@@ -2,6 +2,11 @@
 
 Tutte le modifiche rilevanti a **ATALog** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
+## [v1.2.3] - 2026-11-29
+
+### Fixed
+- Apertura immediata e affidabile del selettore calendario nativo (`.showPicker()` + fallback focus/click) al clic sul pulsante data/calendario in **Ultime Timbrature Registrate**, con indicatore di caricamento al cambio data (`js/ui-admin.js`, `css/style.css`).
+
 ## [v1.2.2] - 2026-11-29
 
 ### Added

@@ -466,12 +466,12 @@ export class AdminView {
             <button type="button" id="btn-punch-prev-day" class="date-nav-btn" aria-label="Giorno precedente" title="Giorno precedente">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
             </button>
-            <div class="date-nav-display" title="Clicca per scegliere una data">
+            <button type="button" id="btn-punch-date-trigger" class="date-nav-display" title="Clicca per scegliere una data">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
               <span>${formattedTarget}</span>
               ${targetDate === today ? '<span class="badge badge-green">Oggi</span>' : ''}
-              <input type="date" id="punch-date-picker" class="date-picker-overlay" value="${targetDate}" aria-label="Seleziona data timbrature">
-            </div>
+            </button>
+            <input type="date" id="punch-date-picker" class="date-picker-overlay" value="${targetDate}" aria-label="Seleziona data timbrature">
             <button type="button" id="btn-punch-next-day" class="date-nav-btn" aria-label="Giorno successivo" title="Giorno successivo">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
             </button>
@@ -498,29 +498,45 @@ export class AdminView {
     `;
 
     document.getElementById('btn-add-manual-2').addEventListener('click', () => this._openManualPunchModal());
+    const applyPunchesDate = (newDate) => {
+      if (!newDate) return;
+      this.setLoading(true, `Caricamento timbrature del ${formatDateIT(newDate)}...`);
+      this.punchesDate = newDate;
+      requestAnimationFrame(() => {
+        this.render();
+        this.setLoading(false);
+      });
+    };
+
     document.getElementById('btn-punch-prev-day').addEventListener('click', () => {
-      this.punchesDate = shiftDateStr(targetDate, -1);
-      this.render();
+      applyPunchesDate(shiftDateStr(targetDate, -1));
     });
     document.getElementById('btn-punch-next-day').addEventListener('click', () => {
-      this.punchesDate = shiftDateStr(targetDate, 1);
-      this.render();
+      applyPunchesDate(shiftDateStr(targetDate, 1));
+    });
+    document.getElementById('btn-punch-date-trigger').addEventListener('click', () => {
+      const picker = document.getElementById('punch-date-picker');
+      if (!picker) return;
+      if (typeof picker.showPicker === 'function') {
+        try {
+          picker.showPicker();
+        } catch {
+          picker.focus();
+          picker.click();
+        }
+      } else {
+        picker.focus();
+        picker.click();
+      }
     });
     document.getElementById('punch-date-picker').addEventListener('change', (e) => {
-      if (e.target.value) {
-        this.punchesDate = e.target.value;
-        this.render();
-      }
+      applyPunchesDate(e.target.value);
     });
     document.getElementById('btn-punch-today')?.addEventListener('click', () => {
-      this.punchesDate = today;
-      this.render();
+      applyPunchesDate(today);
     });
     document.getElementById('btn-jump-last-punch-day')?.addEventListener('click', () => {
-      if (lastAvailableDate) {
-        this.punchesDate = lastAvailableDate;
-        this.render();
-      }
+      if (lastAvailableDate) applyPunchesDate(lastAvailableDate);
     });
     document.querySelectorAll('.btn-approve').forEach((btn) => {
       btn.addEventListener('click', async () => {
