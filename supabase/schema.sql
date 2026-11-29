@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS public.institute_settings (
   break_duration_minutes integer NOT NULL DEFAULT 30 CHECK (break_duration_minutes >= 15 AND break_duration_minutes <= 90),
   break_mode text NOT NULL DEFAULT 'auto_deduct' CHECK (break_mode IN ('auto_deduct', 'qr_punch')),
   kiosk_autoconfirm_seconds integer NOT NULL DEFAULT 60 CHECK (kiosk_autoconfirm_seconds >= 0 AND kiosk_autoconfirm_seconds <= 120),
+  open_punch_policy text NOT NULL DEFAULT 'block_until_fixed' CHECK (open_punch_policy IN ('block_until_fixed', 'tech_close_shift_end', 'tech_close_eod')),
   school_year_start_month integer NOT NULL DEFAULT 9,
   default_regime text NOT NULL DEFAULT '5x712' CHECK (default_regime IN ('5x712', '6x600')),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -97,7 +98,7 @@ CREATE TABLE IF NOT EXISTS public.punches (
   punched_at timestamptz NOT NULL,
   work_date date NOT NULL,
   direction text NOT NULL CHECK (direction IN ('IN', 'OUT', 'BREAK_OUT', 'BREAK_IN')),
-  reason text NOT NULL DEFAULT 'STANDARD' CHECK (reason IN ('STANDARD', 'LATE_IN', 'EARLY_OUT', 'SLIPPED', 'OVERTIME', 'BREAK', 'EXTERNAL_SERVICE')),
+  reason text NOT NULL DEFAULT 'STANDARD' CHECK (reason IN ('STANDARD', 'LATE_IN', 'EARLY_OUT', 'SLIPPED', 'OVERTIME', 'BREAK', 'EXTERNAL_SERVICE', 'FORGOT_PUNCH')),
   note text DEFAULT '',
   approval_status text NOT NULL DEFAULT 'APPROVED' CHECK (approval_status IN ('APPROVED', 'PENDING', 'REJECTED')),
   approved_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,

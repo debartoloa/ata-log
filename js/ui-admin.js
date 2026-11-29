@@ -10,6 +10,7 @@ import {
   REGIMES,
   SHIFTS,
   PUNCH_REASONS,
+  OPEN_PUNCH_POLICIES,
   ABSENCE_TYPES,
   APPROVAL_STATUS,
   DAILY_STATUS_META,
@@ -171,9 +172,40 @@ export class AdminView {
     );
 
     const presentCount = summaries.filter((s) => s.status === 'PRESENT' || s.status === 'COMPLETED').length;
-    const missingCount = summaries.filter((s) => s.status === 'MISSING' || s.status === 'ANOMALY_MISSING_OUT').length;
+    const incompleteCount = summaries.filter((s) => s.isIncomplete).length;
+    const missingCount = summaries.filter((s) => s.status === 'MISSING' || s.isIncomplete).length;
     const justifiedCount = summaries.filter((s) => s.status === 'ABSENT_JUSTIFIED').length;
     const overtimeCount = summaries.filter((s) => s.overtimeMinutes > 0 || s.tags.includes('OVERTIME')).length;
+
+    // Rileva anche eventuali timbrature incomplete in giornate passate recenti (ultimi 30 gg)
+    const pastIncompletes = [];
+    const recentDates = [...new Set(punches.filter((p) => p.work_date < today).map((p) => p.work_date))]
+      .sort()
+      .reverse()
+      .slice(0, 30);
+    for (const d of recentDates) {
+      for (const emp of filtered) {
+        const sum = calculateDailySummary(emp, d, punches, absences, settings, schedulePeriods, today);
+        if (sum.isIncomplete) {
+          pastIncompletes.push({ emp, date: d, status: sum.status });
+        }
+      }
+    }
+
+    const pastAlertHtml = pastIncompletes.length > 0
+      ? `<div class="error-box" style="margin-bottom:14px;">
+          <strong>Timbrature incomplete da regolarizzare (${pastIncompletes.length}):</strong>
+          <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px;">
+            ${pastIncompletes.slice(0, 6).map((item) => {
+              const missingDir = item.status === 'ANOMALY_MISSING_IN' ? 'IN' : 'OUT';
+              const lbl = item.status === 'ANOMALY_MISSING_IN' ? 'Ingresso mancante' : 'Uscita mancante';
+              return `<button type="button" class="btn btn-sm btn-outline btn-fix-incomplete" data-emp-id="${item.emp.id}" data-date="${item.date}" data-dir="${missingDir}" style="background:#fff;">
+                ${item.emp.last_name} ${item.emp.first_name} (${formatDateIT(item.date)} • ${lbl}) — Regolarizza
+              </button>`;
+            }).join('')}
+          </div>
+        </div>`
+      : '';
 
     const rowsHtml = summaries
       .map((s) => {
@@ -182,17 +214,19 @@ export class AdminView {
         const tagsHtml = s.tags
           .map((t) => `<span class="badge badge-${PUNCH_REASONS[t]?.color || 'neutral'}">${PUNCH_REASONS[t]?.label || t}</span>`)
           .join(' ');
+        const fixDir = s.status === 'ANOMALY_MISSING_IN' ? 'IN' : 'OUT';
+        const fixBtn = s.isIncomplete
+          ? `<button type="button" class="btn btn-sm btn-amber btn-fix-incomplete" data-emp-id="${s.employee.id}" data-date="${today}" data-dir="${fixDir}">Regolarizza</button>`
+          : `<button type="button" class="btn btn-sm btn-outline btn-manual-punch" data-emp-id="${s.employee.id}">+ Timbra</button>`;
         return `<tr>
           <td><strong>${s.employee.last_name} ${s.employee.first_name}</strong><br><span class="text-muted">${QUALIFICATIONS[s.employee.qualification] || ''}</span></td>
           <td>${plessiMap[s.employee.plesso_id]?.name || '-'}</td>
           <td><span class="badge ${meta.badge}">${meta.label}${absLabel}</span> ${tagsHtml}</td>
           <td>${formatTimeIT(s.firstIn)}</td>
           <td>${formatTimeIT(s.lastOut)}</td>
-          <td>${formatMinutes(s.workedMinutes)} / ${formatMinutes(s.expectedMinutes)}</td>
-          <td><strong style="color:${s.balanceMinutes < 0 ? 'var(--red)' : s.balanceMinutes > 0 ? 'var(--blue)' : 'var(--green)'}">${formatMinutes(s.balanceMinutes, true)}</strong></td>
-          <td>
-            <button type="button" class="btn btn-sm btn-outline btn-manual-punch" data-emp-id="${s.employee.id}">+ Timbra</button>
-          </td>
+          <td>${s.isIncomplete ? '<span class="badge badge-red">In sospeso</span>' : `${formatMinutes(s.workedMinutes)} / ${formatMinutes(s.expectedMinutes)}`}</td>
+          <td><strong style="color:${s.balanceMinutes < 0 ? 'var(--red)' : s.balanceMinutes > 0 ? 'var(--blue)' : 'var(--green)'}">${s.isIncomplete ? 'Bloccato' : formatMinutes(s.balanceMinutes, true)}</strong></td>
+          <td>${fixBtn}</td>
         </tr>`;
       })
       .join('');
@@ -209,10 +243,12 @@ export class AdminView {
 
       <div class="kpi-grid">
         <div class="kpi-card kpi-green"><div class="kpi-value">${presentCount}</div><div class="kpi-label">Presenti / Completati</div></div>
-        <div class="kpi-card kpi-red"><div class="kpi-value">${missingCount}</div><div class="kpi-label">Non entrati / Anomalie</div></div>
+        <div class="kpi-card kpi-red"><div class="kpi-value">${missingCount}</div><div class="kpi-label">Non entrati / Incomplete (${incompleteCount})</div></div>
         <div class="kpi-card"><div class="kpi-value">${justifiedCount}</div><div class="kpi-label">Assenti Giustificati</div></div>
         <div class="kpi-card kpi-blue"><div class="kpi-value">${overtimeCount}</div><div class="kpi-label">Prolungamenti / Straord.</div></div>
       </div>
+
+      ${pastAlertHtml}
 
       <div class="card">
         <div class="table-wrap">
@@ -243,6 +279,16 @@ export class AdminView {
     document.getElementById('btn-new-absence').addEventListener('click', () => this._openAbsenceModal());
     document.querySelectorAll('.btn-manual-punch').forEach((btn) => {
       btn.addEventListener('click', () => this._openManualPunchModal(btn.dataset.empId));
+    });
+    document.querySelectorAll('.btn-fix-incomplete').forEach((btn) => {
+      btn.addEventListener('click', () =>
+        this._openManualPunchModal(btn.dataset.empId, {
+          date: btn.dataset.date,
+          direction: btn.dataset.dir,
+          reason: 'FORGOT_PUNCH',
+          forcePending: true
+        })
+      );
     });
   }
 
@@ -731,6 +777,12 @@ export class AdminView {
             <div class="form-group"><label>Soglia pausa (minuti continuativi)</label><input type="number" id="set-break-thr" min="240" value="${settings.break_threshold_minutes ?? 360}"></div>
             <div class="form-group"><label>Durata pausa (minuti)</label><input type="number" id="set-break-dur" min="15" max="90" value="${settings.break_duration_minutes ?? 30}"></div>
           </div>
+          <div class="form-group">
+            <label>Gestione timbrature incomplete / fine giornata</label>
+            <select id="set-open-policy">
+              ${Object.entries(OPEN_PUNCH_POLICIES).map(([k, v]) => `<option value="${k}" ${(settings.open_punch_policy || 'block_until_fixed') === k ? 'selected' : ''}>${v}</option>`).join('')}
+            </select>
+          </div>
           <button type="submit" class="btn btn-primary">Salva Parametri Istituto</button>
         </form>
       </div>
@@ -778,7 +830,8 @@ export class AdminView {
           kiosk_autoconfirm_seconds: Number(document.getElementById('set-auto').value),
           break_mode: document.getElementById('set-break-mode').value,
           break_threshold_minutes: Number(document.getElementById('set-break-thr').value),
-          break_duration_minutes: Number(document.getElementById('set-break-dur').value)
+          break_duration_minutes: Number(document.getElementById('set-break-dur').value),
+          open_punch_policy: document.getElementById('set-open-policy').value
         }, this.user);
         await this.refreshData();
       } catch (err) {
@@ -977,23 +1030,26 @@ export class AdminView {
     });
   }
 
-  _openManualPunchModal(preselectedEmpId = '') {
+  _openManualPunchModal(preselectedEmpId = '', preset = null) {
     const empOpts = this.bundle.employees
       .map((e) => `<option value="${e.id}" ${e.id === preselectedEmpId ? 'selected' : ''}>${e.last_name} ${e.first_name}</option>`)
       .join('');
+    const presetReason = preset?.reason || 'STANDARD';
     const reasonOpts = Object.entries(PUNCH_REASONS)
-      .map(([k, v]) => `<option value="${k}">${v.label}</option>`)
+      .map(([k, v]) => `<option value="${k}" ${k === presetReason ? 'selected' : ''}>${v.label}</option>`)
       .join('');
-    const nowTime = new Date().toTimeString().slice(0, 5);
+    const presetDate = preset?.date || toLocalDateStr();
+    const presetDir = preset?.direction || 'IN';
+    const nowTime = preset?.direction === 'OUT' ? '14:00' : preset?.direction === 'IN' ? '08:00' : new Date().toTimeString().slice(0, 5);
 
-    this.openModal('Timbratura / Rettifica Manuale (Audit)', `<form id="mp-form">
+    this.openModal(preset ? 'Regolarizza Timbratura Mancante (Audit)' : 'Timbratura / Rettifica Manuale (Audit)', `<form id="mp-form">
       <div class="form-group"><label>Dipendente</label><select id="mp-emp">${empOpts}</select></div>
       <div class="form-row">
-        <div class="form-group"><label>Data</label><input type="date" id="mp-date" value="${toLocalDateStr()}" required></div>
+        <div class="form-group"><label>Data</label><input type="date" id="mp-date" value="${presetDate}" required></div>
         <div class="form-group"><label>Ora</label><input type="time" id="mp-time" value="${nowTime}" required></div>
       </div>
       <div class="form-row">
-        <div class="form-group"><label>Direzione</label><select id="mp-dir"><option value="IN">INGRESSO (IN)</option><option value="OUT">USCITA (OUT)</option><option value="BREAK_OUT">USCITA PAUSA</option><option value="BREAK_IN">RIENTRO PAUSA</option></select></div>
+        <div class="form-group"><label>Direzione</label><select id="mp-dir"><option value="IN" ${presetDir === 'IN' ? 'selected' : ''}>INGRESSO (IN)</option><option value="OUT" ${presetDir === 'OUT' ? 'selected' : ''}>USCITA (OUT)</option><option value="BREAK_OUT">USCITA PAUSA</option><option value="BREAK_IN">RIENTRO PAUSA</option></select></div>
         <div class="form-group"><label>Causale</label><select id="mp-reason">${reasonOpts}</select></div>
       </div>
       <div class="form-group"><label>Nota / Motivazione Rettifica</label><input type="text" id="mp-note" placeholder="Es. Timbratura dimenticata, autorizzata da DSGA" required></div>
@@ -1005,16 +1061,20 @@ export class AdminView {
         const emp = this.bundle.employees.find((x) => x.id === empId);
         const dateVal = document.getElementById('mp-date').value;
         const timeVal = document.getElementById('mp-time').value;
+        const reasonVal = document.getElementById('mp-reason').value;
         const punchedAt = new Date(`${dateVal}T${timeVal}:00`).toISOString();
+        const approvalStatus = preset?.forcePending || reasonVal === 'FORGOT_PUNCH'
+          ? 'PENDING'
+          : (this.isDsga ? 'APPROVED' : 'PENDING');
         await this.repo.adapter.saveManualPunch({
           employee_id: empId,
           plesso_id: emp?.plesso_id || this.bundle.plessi[0]?.id,
           work_date: dateVal,
           punched_at: punchedAt,
           direction: document.getElementById('mp-dir').value,
-          reason: document.getElementById('mp-reason').value,
+          reason: reasonVal,
           note: document.getElementById('mp-note').value.trim(),
-          approval_status: this.isDsga ? 'APPROVED' : 'PENDING'
+          approval_status: approvalStatus
         }, this.user);
         this.closeModal();
         await this.refreshData();

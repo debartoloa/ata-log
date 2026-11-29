@@ -210,6 +210,7 @@ export function calculateDailySummary(
 
   let openIn = null;
   let openBreak = null;
+  let unpairedOut = false;
   let grossMinutes = 0;
   let explicitBreakMinutes = 0;
   let firstIn = null;
@@ -225,6 +226,8 @@ export function calculateDailySummary(
       if (openIn !== null) {
         grossMinutes += Math.max(0, Math.round((ts - openIn) / 60000));
         openIn = null;
+      } else {
+        unpairedOut = true;
       }
     } else if (p.direction === 'BREAK_OUT') {
       if (openBreak === null) openBreak = ts;
@@ -237,11 +240,13 @@ export function calculateDailySummary(
   }
 
   const isCurrentlyInside = openIn !== null;
+  const openPunchPolicy = settings.open_punch_policy || 'block_until_fixed';
   let breakDeductedMinutes = explicitBreakMinutes;
   let workedMinutes = Math.max(0, grossMinutes - explicitBreakMinutes);
 
   if (
     !isCurrentlyInside &&
+    !unpairedOut &&
     breakMode === 'auto_deduct' &&
     explicitBreakMinutes === 0 &&
     workedMinutes > breakThreshold
@@ -257,18 +262,42 @@ export function calculateDailySummary(
   );
 
   let status = 'COMPLETED';
-  if (isCurrentlyInside) {
-    status = dateStr < todayStr ? 'ANOMALY_MISSING_OUT' : 'PRESENT';
+  let isIncomplete = false;
+  if (unpairedOut && !isCurrentlyInside) {
+    status = 'ANOMALY_MISSING_IN';
+    isIncomplete = true;
+  } else if (isCurrentlyInside) {
+    if (dateStr < todayStr) {
+      status = 'ANOMALY_MISSING_OUT';
+      isIncomplete = true;
+    } else {
+      status = 'PRESENT';
+    }
   }
 
-  // Calcolo saldo solo se turno chiuso (o giornata passata)
+  // Calcolo saldo solo se turno chiuso e completo (nessuna timbratura spaiata)
   let balanceMinutes = 0;
   let overtimeMinutes = 0;
   let overtimeApprovedMinutes = 0;
   let overtimePendingMinutes = 0;
   let deficitMinutes = 0;
 
-  if (!isCurrentlyInside) {
+  if (isIncomplete) {
+    // Protezione: nessuno straordinario automatico e nessuna sessione aperta oltre la giornata
+    if (openPunchPolicy === 'block_until_fixed') {
+      workedMinutes = 0;
+    } else if (openPunchPolicy === 'tech_close_shift_end') {
+      workedMinutes = Math.min(expectedMinutes, workedMinutes > 0 ? workedMinutes : expectedMinutes);
+    } else if (openPunchPolicy === 'tech_close_eod') {
+      if (openIn !== null) {
+        const eodTs = new Date(`${dateStr}T23:59:00`).getTime();
+        const capped = Math.max(0, Math.round((eodTs - openIn) / 60000));
+        workedMinutes = Math.min(expectedMinutes, Math.max(workedMinutes, capped));
+      } else {
+        workedMinutes = Math.min(expectedMinutes, workedMinutes);
+      }
+    }
+  } else if (!isCurrentlyInside) {
     const rawDelta = workedMinutes - expectedMinutes;
     if (Math.abs(rawDelta) <= tolerance) {
       balanceMinutes = 0;
@@ -291,6 +320,7 @@ export function calculateDailySummary(
     employee,
     date: dateStr,
     status,
+    isIncomplete,
     absence: null,
     expectedMinutes,
     workedMinutes,
@@ -403,6 +433,7 @@ export function calculatePeriodAggregates(
 export function calculatePunchDeltaMinutes(punch, employee, dailySummary = null, settings = {}) {
   const tolerance = Number(settings.tolerance_minutes ?? 5);
   if (!punch) return 0;
+  if (dailySummary?.isIncomplete) return 0;
 
   if (punch.direction === 'BREAK_OUT' || punch.direction === 'BREAK_IN') {
     return 0;

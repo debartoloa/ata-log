@@ -3,7 +3,7 @@
  */
 
 export const APP_NAME = 'ATALog';
-export const APP_VERSION = 'v1.2.3';
+export const APP_VERSION = 'v1.3.0';
 export const STORAGE_CONFIG_KEY = 'atalog_backend_config';
 export const KIOSK_CREDS_KEY = 'atalog_kiosk_device';
 export const SESSION_USER_KEY = 'atalog_session_user';
@@ -41,7 +41,14 @@ export const PUNCH_REASONS = {
   SLIPPED: { label: 'Orario Scivolato', color: 'amber', needsApproval: true },
   OVERTIME: { label: 'Prolungamento / Straordinario', color: 'blue', needsApproval: true },
   BREAK: { label: 'Pausa', color: 'neutral', needsApproval: false },
-  EXTERNAL_SERVICE: { label: 'Servizio Esterno / Altro Plesso', color: 'blue', needsApproval: false }
+  EXTERNAL_SERVICE: { label: 'Servizio Esterno / Altro Plesso', color: 'blue', needsApproval: false },
+  FORGOT_PUNCH: { label: 'Timbratura dimenticata', color: 'amber', needsApproval: true }
+};
+
+export const OPEN_PUNCH_POLICIES = {
+  block_until_fixed: 'Blocca calcolo ore/straordinari fino a regolarizzazione',
+  tech_close_shift_end: 'Chiusura tecnica a fine turno previsto (0 straordinari)',
+  tech_close_eod: 'Chiusura tecnica a fine giornata 23:59 (0 straordinari)'
 };
 
 export const ABSENCE_TYPES = {
@@ -63,7 +70,8 @@ export const DAILY_STATUS_META = {
   COMPLETED: { label: 'Turno completato', badge: 'badge-green' },
   ABSENT_JUSTIFIED: { label: 'Assente giustificato', badge: 'badge-neutral' },
   MISSING: { label: 'Non ancora entrato', badge: 'badge-red' },
-  ANOMALY_MISSING_OUT: { label: 'Uscita mancante', badge: 'badge-red' },
+  ANOMALY_MISSING_OUT: { label: 'Timbratura incompleta (Uscita mancante)', badge: 'badge-red' },
+  ANOMALY_MISSING_IN: { label: 'Timbratura incompleta (Ingresso mancante)', badge: 'badge-red' },
   OFF_DAY: { label: 'Giorno non lavorativo', badge: 'badge-muted' }
 };
 

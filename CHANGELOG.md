@@ -2,6 +2,14 @@
 
 Tutte le modifiche rilevanti a **ATALog** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
+## [v1.3.0] - 2026-11-29
+
+### Added
+- Protezione motore orario contro timbrature spaiate/incomplete (`js/time-engine.js`):
+  - Rilevamento automatico di `ANOMALY_MISSING_OUT` e `ANOMALY_MISSING_IN` (`isIncomplete: true`) con **zero straordinari automatici** e blocco dell'estensione al giorno successivo.
+  - Regola DSGA configurabile (`open_punch_policy`) in Impostazioni e `supabase/schema.sql`: blocco fino a regolarizzazione (`block_until_fixed`), chiusura tecnica a fine turno (`tech_close_shift_end`) o chiusura tecnica a fine giornata (`tech_close_eod`).
+  - Causale `FORGOT_PUNCH` (*Timbratura dimenticata*), evidenza delle timbrature incomplete nel *Colpo d'occhio* (anche per giornate passate) e pulsante rapido **Regolarizza** che apre la rettifica con stato `Da validare` per la DSGA e registrazione in Audit Log.
+
 ## [v1.2.3] - 2026-11-29
 
 ### Fixed

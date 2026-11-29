@@ -434,6 +434,7 @@ function createInitialSeed() {
       break_duration_minutes: 30,
       break_mode: 'auto_deduct',
       kiosk_autoconfirm_seconds: 60,
+      open_punch_policy: 'block_until_fixed',
       school_year_start_month: 9,
       default_regime: '6x600'
     },
