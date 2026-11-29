@@ -2,6 +2,14 @@
 
 Tutte le modifiche rilevanti a **ATALog** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
+## [v1.2.1] - 2026-11-29
+
+### Changed
+- Migliorata la gerarchia cromatica e l'estetica dei pulsanti nella schermata di conferma Kiosk (`css/style.css`, `js/ui-kiosk.js`):
+  - Pulsante principale verde/rosso con gradiente discreto, ombra morbida e icona SVG grande.
+  - Variazioni di scostamento orario (`Uscita Anticipata / Permesso`, `Ingresso Posticipato`) in ambra caldo; tutte le altre variazioni in grigio slate neutro con bordo sottile.
+  - Griglia simmetrica a 2 colonne in stile card moderna con icone SVG minimaliste, effetto pressione e stato selezionato con spunta.
+
 ## [v1.2.0] - 2026-11-29
 
 ### Added

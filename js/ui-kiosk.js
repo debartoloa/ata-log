@@ -239,7 +239,18 @@ export class KioskView {
     this.selectedDirection = isInside ? 'OUT' : isOnBreak ? 'BREAK_IN' : 'IN';
     this.selectedReason = isOnBreak ? 'BREAK' : isOnExternalService ? 'EXTERNAL_SERVICE' : 'STANDARD';
 
-    const mainBtnClass = isInside ? 'btn-red' : 'btn-green';
+    const ICONS = {
+      login: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>',
+      logout: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
+      clock: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+      plusClock: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>',
+      coffee: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/></svg>',
+      building: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"/><line x1="9" y1="6" x2="9.01" y2="6"/><line x1="15" y1="6" x2="15.01" y2="6"/><line x1="9" y1="10" x2="9.01" y2="10"/><line x1="15" y1="10" x2="15.01" y2="10"/><line x1="9" y1="14" x2="9.01" y2="14"/><line x1="15" y1="14" x2="15.01" y2="14"/></svg>',
+      shift: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>'
+    };
+
+    const mainBtnClass = isInside ? 'btn-kiosk-main-out' : 'btn-kiosk-main-in';
+    const mainBtnIcon = isInside ? ICONS.logout : ICONS.login;
     const mainBtnLabel = isInside
       ? 'CONFERMA USCITA'
       : isOnBreak
@@ -258,27 +269,32 @@ export class KioskView {
 
     const variationButtons = isInside
       ? [
-          { dir: 'OUT', reason: 'EARLY_OUT', cls: 'btn-amber', label: 'Uscita Anticipata / Permesso' },
-          { dir: 'OUT', reason: 'OVERTIME', cls: 'btn-blue', label: 'Prolungamento / Straordinario' },
-          { dir: 'BREAK_OUT', reason: 'BREAK', cls: 'btn-light', label: 'Uscita Pausa' },
-          { dir: 'OUT', reason: 'EXTERNAL_SERVICE', cls: 'btn-blue', label: 'Servizio Esterno / Altro Plesso' }
+          { dir: 'OUT', reason: 'EARLY_OUT', cls: 'kiosk-var-amber', icon: ICONS.clock, label: 'Uscita Anticipata / Permesso' },
+          { dir: 'OUT', reason: 'OVERTIME', cls: 'kiosk-var-slate', icon: ICONS.plusClock, label: 'Prolungamento / Straordinario' },
+          { dir: 'BREAK_OUT', reason: 'BREAK', cls: 'kiosk-var-slate', icon: ICONS.coffee, label: 'Uscita Pausa' },
+          { dir: 'OUT', reason: 'EXTERNAL_SERVICE', cls: 'kiosk-var-slate', icon: ICONS.building, label: 'Servizio Esterno / Altro Plesso' }
         ]
       : [
-          { dir: 'IN', reason: 'LATE_IN', cls: 'btn-amber', label: 'Ingresso Posticipato' },
-          { dir: 'IN', reason: 'SLIPPED', cls: 'btn-amber', label: 'Orario Scivolato' },
+          { dir: 'IN', reason: 'LATE_IN', cls: 'kiosk-var-amber', icon: ICONS.clock, label: 'Ingresso Posticipato' },
+          { dir: 'IN', reason: 'SLIPPED', cls: 'kiosk-var-slate', icon: ICONS.shift, label: 'Orario Scivolato' },
           ...(isOnBreak
-            ? [{ dir: 'BREAK_IN', reason: 'BREAK', cls: 'btn-light', label: 'Rientro da Pausa' }]
+            ? [{ dir: 'BREAK_IN', reason: 'BREAK', cls: 'kiosk-var-slate', icon: ICONS.coffee, label: 'Rientro da Pausa' }]
             : []),
           ...(isOnExternalService
-            ? [{ dir: 'IN', reason: 'EXTERNAL_SERVICE', cls: 'btn-blue', label: 'Rientro da Servizio Esterno' }]
+            ? [{ dir: 'IN', reason: 'EXTERNAL_SERVICE', cls: 'kiosk-var-slate', icon: ICONS.building, label: 'Rientro da Servizio Esterno' }]
             : [])
         ];
 
+    const isOdd = variationButtons.length % 2 === 1;
     const variationsHtml = variationButtons
-      .map(
-        (b) =>
-          `<button type="button" class="btn ${b.cls} btn-lg kiosk-var-btn" data-dir="${b.dir}" data-reason="${b.reason}">${b.label}</button>`
-      )
+      .map((b, idx) => {
+        const spanCls = isOdd && idx === variationButtons.length - 1 ? 'kiosk-var-span2' : '';
+        return `<button type="button" class="kiosk-var-card ${b.cls} ${spanCls} kiosk-var-btn" data-dir="${b.dir}" data-reason="${b.reason}">
+          <span class="kiosk-var-check" aria-hidden="true">✓</span>
+          ${b.icon}
+          <span>${b.label}</span>
+        </button>`;
+      })
       .join('');
 
     this.rootEl.innerHTML = `
@@ -306,8 +322,9 @@ export class KioskView {
           </div>
 
           <div style="margin-top:14px;">
-            <button type="button" id="kiosk-main-submit" class="btn ${mainBtnClass} btn-xl" style="width:100%;">
-              ${mainBtnLabel}
+            <button type="button" id="kiosk-main-submit" class="btn btn-kiosk-main ${mainBtnClass}">
+              ${mainBtnIcon}
+              <span>${mainBtnLabel}</span>
             </button>
           </div>
 
@@ -350,6 +367,8 @@ export class KioskView {
     document.querySelectorAll('.kiosk-var-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         stopCountdown();
+        document.querySelectorAll('.kiosk-var-btn').forEach((el) => el.classList.remove('selected'));
+        btn.classList.add('selected');
         this.selectedDirection = btn.dataset.dir;
         this.selectedReason = btn.dataset.reason;
         this._submitPunch();

@@ -385,11 +385,116 @@ th {
   object-fit: cover;
 }
 
+.btn-kiosk-main {
+  width: 100%;
+  min-height: 78px;
+  padding: 18px 24px;
+  font-size: 21px;
+  font-weight: 800;
+  border-radius: 14px;
+  gap: 12px;
+  letter-spacing: 0.3px;
+  transition: transform 0.1s ease, box-shadow 0.2s ease, filter 0.15s ease;
+}
+.btn-kiosk-main-in {
+  background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
+  color: #ffffff;
+  box-shadow: 0 8px 20px -4px rgba(22, 163, 74, 0.42);
+}
+.btn-kiosk-main-out {
+  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+  color: #ffffff;
+  box-shadow: 0 8px 20px -4px rgba(220, 38, 38, 0.42);
+}
+.btn-kiosk-main:hover {
+  filter: brightness(1.04);
+}
+
 .kiosk-actions-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin-top: 12px;
+}
+@media (max-width: 440px) {
+  .kiosk-actions-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kiosk-var-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  min-height: 88px;
+  padding: 16px 14px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+  transition: transform 0.1s ease, box-shadow 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.kiosk-var-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.08);
+}
+.kiosk-var-card:active {
+  transform: scale(0.98);
+}
+
+.kiosk-var-amber {
+  background: #fffbeb;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+}
+.kiosk-var-amber svg {
+  color: #d97706;
+}
+
+.kiosk-var-slate {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  color: #0f172a;
+}
+.kiosk-var-slate svg {
+  color: #334155;
+}
+
+.kiosk-var-card.selected {
+  border: 2px solid var(--navy);
+  box-shadow: 0 0 0 3px rgba(15, 41, 66, 0.14);
+}
+.kiosk-var-check {
+  display: none;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--navy);
+  color: #ffffff;
+  font-size: 12px;
+  align-items: center;
+  justify-content: center;
+}
+.kiosk-var-card.selected .kiosk-var-check {
+  display: inline-flex;
+}
+
+.kiosk-var-span2 {
+  grid-column: span 2;
+}
+@media (max-width: 440px) {
+  .kiosk-var-span2 {
+    grid-column: span 1;
+  }
 }
 
 .countdown-bar {
