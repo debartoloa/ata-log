@@ -51,6 +51,7 @@ export class AdminView {
     this.reportMode = 'month';
     this.reportDate = toLocalDateStr();
     this.punchesDate = toLocalDateStr();
+    this.auditDate = toLocalDateStr();
     this.bundle = null;
   }
 
@@ -546,18 +547,51 @@ export class AdminView {
       .join('');
 
     const punchMap = Object.fromEntries(punches.map((p) => [p.id, p]));
-    const auditHtml = (auditLogs || [])
-      .slice(0, 25)
+    const auditTargetDate = this.auditDate || today;
+    const dayAudits = (auditLogs || [])
+      .filter((a) => toLocalDateStr(a.created_at) === auditTargetDate)
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+    const lastAuditDate = auditLogs && auditLogs.length > 0
+      ? auditLogs.reduce((maxD, a) => {
+          const d = toLocalDateStr(a.created_at);
+          return d > maxD ? d : maxD;
+        }, toLocalDateStr(auditLogs[0].created_at))
+      : null;
+
+    const auditHtml = dayAudits
       .map((a) => {
-        const { actionLabel, actionBadge, detailText, tooltip } = this._formatAuditRow(a, empMap, punchMap);
+        const { actionLabel, actionBadge, detailText, tooltip, deltaBadge } = this._formatAuditRow(
+          a,
+          empMap,
+          punchMap,
+          settings,
+          punches,
+          absences,
+          schedulePeriods,
+          today
+        );
+        const timeStr = new Date(a.created_at).toLocaleTimeString('it-IT', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit'
+        });
         return `<tr>
-          <td>${new Date(a.created_at).toLocaleString('it-IT')}</td>
+          <td>${timeStr}</td>
           <td>${a.actor_email} <span class="text-muted">(${a.actor_role})</span></td>
           <td><span class="badge ${actionBadge}">${actionLabel}</span></td>
           <td title="${tooltip}">${detailText}</td>
+          <td>${deltaBadge}</td>
         </tr>`;
       })
       .join('');
+
+    const emptyAuditHtml = `<tr><td colspan="5" style="padding:18px;text-align:center;">
+      <div class="text-muted" style="margin-bottom:8px;">Nessuna attività registrata nell'Audit Log per il giorno <strong>${formatDateIT(auditTargetDate)}</strong>.</div>
+      ${lastAuditDate && lastAuditDate !== auditTargetDate
+        ? `<button type="button" id="btn-jump-last-audit-day" class="btn btn-sm btn-outline">Vai all'ultimo giorno con attività (${formatDateIT(lastAuditDate)})</button>`
+        : ''}
+    </td></tr>`;
 
     container.innerHTML = `
       <div class="flex-between" style="margin-bottom:14px;">
@@ -588,21 +622,7 @@ export class AdminView {
       <div class="card">
         <div class="card-title">
           <span>Ultime Timbrature Registrate (${dayPunches.length})</span>
-          <div class="date-nav">
-            <button type="button" id="btn-punch-prev-day" class="date-nav-btn" aria-label="Giorno precedente" title="Giorno precedente">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-            </button>
-            <button type="button" id="btn-punch-date-trigger" class="date-nav-display" title="Clicca per scegliere una data">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-              <span>${formattedTarget}</span>
-              ${targetDate === today ? '<span class="badge badge-green">Oggi</span>' : ''}
-            </button>
-            <input type="date" id="punch-date-picker" class="date-picker-overlay" value="${targetDate}" aria-label="Seleziona data timbrature">
-            <button type="button" id="btn-punch-next-day" class="date-nav-btn" aria-label="Giorno successivo" title="Giorno successivo">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
-            </button>
-            ${targetDate !== today ? '<button type="button" id="btn-punch-today" class="btn btn-sm btn-outline">Oggi</button>' : ''}
-          </div>
+          ${this._renderDateNavHtml({ prefix: 'punch', targetDate, today })}
         </div>
         <div class="table-wrap">
           <table>
@@ -613,56 +633,50 @@ export class AdminView {
       </div>
 
       <div class="card">
-        <h3 class="card-title">Audit Log (Tracciamento Modifiche)</h3>
+        <div class="card-title">
+          <span>Audit Log (Tracciamento Modifiche) (${dayAudits.length})</span>
+          ${this._renderDateNavHtml({ prefix: 'audit', targetDate: auditTargetDate, today })}
+        </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Data/Ora</th><th>Operatore</th><th>Azione</th><th>Oggetto / Dettaglio</th></tr></thead>
-            <tbody>${auditHtml || '<tr><td colspan="4" class="text-muted">Nessun evento di audit.</td></tr>'}</tbody>
+            <thead><tr><th>Ora</th><th>Operatore</th><th>Azione</th><th>Oggetto / Dettaglio</th><th>DELTA MINUTI</th></tr></thead>
+            <tbody>${auditHtml || emptyAuditHtml}</tbody>
           </table>
         </div>
       </div>
     `;
 
     document.getElementById('btn-add-manual-2').addEventListener('click', () => this._openManualPunchModal());
-    const applyPunchesDate = (newDate) => {
+    const applyDate = (field, labelPrefix, newDate) => {
       if (!newDate) return;
-      this.setLoading(true, `Caricamento timbrature del ${formatDateIT(newDate)}...`);
-      this.punchesDate = newDate;
+      this.setLoading(true, `Caricamento ${labelPrefix} del ${formatDateIT(newDate)}...`);
+      this[field] = newDate;
       requestAnimationFrame(() => {
         this.render();
         this.setLoading(false);
       });
     };
 
-    document.getElementById('btn-punch-prev-day').addEventListener('click', () => {
-      applyPunchesDate(shiftDateStr(targetDate, -1));
-    });
-    document.getElementById('btn-punch-next-day').addEventListener('click', () => {
-      applyPunchesDate(shiftDateStr(targetDate, 1));
-    });
-    document.getElementById('btn-punch-date-trigger').addEventListener('click', () => {
-      const picker = document.getElementById('punch-date-picker');
-      if (!picker) return;
-      if (typeof picker.showPicker === 'function') {
-        try {
-          picker.showPicker();
-        } catch {
-          picker.focus();
-          picker.click();
-        }
-      } else {
-        picker.focus();
-        picker.click();
-      }
-    });
-    document.getElementById('punch-date-picker').addEventListener('change', (e) => {
-      applyPunchesDate(e.target.value);
-    });
-    document.getElementById('btn-punch-today')?.addEventListener('click', () => {
-      applyPunchesDate(today);
+    this._bindDateNav({
+      prefix: 'punch',
+      targetDate,
+      today,
+      shiftDateStr,
+      onChange: (d) => applyDate('punchesDate', 'timbrature', d)
     });
     document.getElementById('btn-jump-last-punch-day')?.addEventListener('click', () => {
-      if (lastAvailableDate) applyPunchesDate(lastAvailableDate);
+      if (lastAvailableDate) applyDate('punchesDate', 'timbrature', lastAvailableDate);
+    });
+
+    this._bindDateNav({
+      prefix: 'audit',
+      targetDate: auditTargetDate,
+      today,
+      shiftDateStr,
+      onChange: (d) => applyDate('auditDate', 'Audit Log', d)
+    });
+    document.getElementById('btn-jump-last-audit-day')?.addEventListener('click', () => {
+      if (lastAuditDate) applyDate('auditDate', 'Audit Log', lastAuditDate);
     });
     document.querySelectorAll('.btn-approve').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -1458,7 +1472,57 @@ export class AdminView {
     );
   }
 
-  _formatAuditRow(a, empMap, punchMap) {
+  _renderDateNavHtml({ prefix, targetDate, today }) {
+    const weekdayLabel = new Date(`${targetDate}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'short' });
+    const formattedTarget = `${weekdayLabel.charAt(0).toUpperCase() + weekdayLabel.slice(1)} ${formatDateIT(targetDate)}`;
+    return `<div class="date-nav">
+      <button type="button" id="btn-${prefix}-prev-day" class="date-nav-btn" aria-label="Giorno precedente" title="Giorno precedente">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <button type="button" id="btn-${prefix}-date-trigger" class="date-nav-display" title="Clicca per scegliere una data">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <span>${formattedTarget}</span>
+        ${targetDate === today ? '<span class="badge badge-green">Oggi</span>' : ''}
+      </button>
+      <input type="date" id="${prefix}-date-picker" class="date-picker-overlay" value="${targetDate}" aria-label="Seleziona data">
+      <button type="button" id="btn-${prefix}-next-day" class="date-nav-btn" aria-label="Giorno successivo" title="Giorno successivo">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+      ${targetDate !== today ? `<button type="button" id="btn-${prefix}-today" class="btn btn-sm btn-outline">Oggi</button>` : ''}
+    </div>`;
+  }
+
+  _bindDateNav({ prefix, targetDate, today, shiftDateStr, onChange }) {
+    document.getElementById(`btn-${prefix}-prev-day`)?.addEventListener('click', () => {
+      onChange(shiftDateStr(targetDate, -1));
+    });
+    document.getElementById(`btn-${prefix}-next-day`)?.addEventListener('click', () => {
+      onChange(shiftDateStr(targetDate, 1));
+    });
+    document.getElementById(`btn-${prefix}-date-trigger`)?.addEventListener('click', () => {
+      const picker = document.getElementById(`${prefix}-date-picker`);
+      if (!picker) return;
+      if (typeof picker.showPicker === 'function') {
+        try {
+          picker.showPicker();
+        } catch {
+          picker.focus();
+          picker.click();
+        }
+      } else {
+        picker.focus();
+        picker.click();
+      }
+    });
+    document.getElementById(`${prefix}-date-picker`)?.addEventListener('change', (e) => {
+      if (e.target.value) onChange(e.target.value);
+    });
+    document.getElementById(`btn-${prefix}-today`)?.addEventListener('click', () => {
+      onChange(today);
+    });
+  }
+
+  _formatAuditRow(a, empMap, punchMap, settings = {}, punches = [], absences = [], schedulePeriods = [], today = toLocalDateStr()) {
     const ACTION_META = {
       APPROVAL_APPROVED: { label: 'Timbratura approvata', badge: 'badge-green' },
       APPROVAL_REJECTED: { label: 'Timbratura respinta', badge: 'badge-red' },
@@ -1497,6 +1561,14 @@ export class AdminView {
     const before = a.before_data || {};
     const after = a.after_data || {};
     let detailText = '';
+    let deltaMinutes = null;
+
+    const formatDeltaBadge = (val) => {
+      if (val === null || val === undefined) return '<span class="text-muted">—</span>';
+      if (val > 0) return `<span class="badge badge-blue">+${val} min</span>`;
+      if (val < 0) return `<span class="badge badge-amber">${val} min</span>`;
+      return '<span class="badge badge-neutral">0 min</span>';
+    };
 
     if (a.entity_type === 'punch') {
       const ref = after.punched_at ? after : before.punched_at ? before : punchMap[a.entity_id] || {};
@@ -1509,6 +1581,10 @@ export class AdminView {
         const changes = [];
         if (before.punched_at !== after.punched_at) {
           changes.push(`Orario: ${formatTimeIT(before.punched_at)} → ${formatTimeIT(after.punched_at)}`);
+          deltaMinutes = Math.round((new Date(after.punched_at) - new Date(before.punched_at)) / 60000);
+          if (ref.direction === 'IN') deltaMinutes = -deltaMinutes;
+        } else {
+          deltaMinutes = 0;
         }
         if (before.reason !== after.reason) {
           changes.push(`Causale: ${PUNCH_REASONS[before.reason]?.label || before.reason} → ${PUNCH_REASONS[after.reason]?.label || after.reason}`);
@@ -1517,6 +1593,12 @@ export class AdminView {
       } else {
         const reasonTxt = ref.reason && ref.reason !== 'STANDARD' ? ` (${PUNCH_REASONS[ref.reason]?.label || ref.reason})` : '';
         detailText = `<strong>${empName}</strong> — ${[dir, when].filter(Boolean).join(' ')}${reasonTxt}`;
+        if (a.action === 'APPROVAL_REJECTED') {
+          deltaMinutes = 0;
+        } else if (ref.punched_at && emp && ref.work_date) {
+          const sum = calculateDailySummary(emp, ref.work_date, punches, absences, settings, schedulePeriods, today);
+          deltaMinutes = calculatePunchDeltaMinutes(ref, emp, sum, settings);
+        }
       }
     } else if (a.entity_type === 'absence') {
       const ref = after.employee_id ? after : before;
@@ -1532,7 +1614,9 @@ export class AdminView {
       const rep = ref.replaced_employee_id ? empMap[ref.replaced_employee_id] : null;
       const repTxt = rep ? ` (Sostituito: ${rep.last_name} ${rep.first_name})` : '';
       const dateTxt = ref.work_date ? ` il ${formatDateIT(ref.work_date)}` : '';
-      detailText = `<strong>${empName}</strong> — ${after.type_name || 'Intensificazione'}${repTxt}${dateTxt} (+${ref.minutes || 0}m)`;
+      const mins = Number(ref.minutes) || 0;
+      detailText = `<strong>${empName}</strong> — ${after.type_name || 'Intensificazione'}${repTxt}${dateTxt} (+${mins}m)`;
+      deltaMinutes = a.action === 'INTENSIFICATION_REJECTED' ? 0 : a.action === 'INTENSIFICATION_DELETED' ? -mins : mins;
     } else if (a.entity_type === 'intensification_type') {
       detailText = `Tipologia: <strong>${after.name || a.entity_id}</strong> (+${after.minutes || 0}m)`;
     } else if (a.entity_type === 'employee') {
@@ -1551,7 +1635,7 @@ export class AdminView {
       detailText = after.message || `${a.entity_type}`;
     }
 
-    return { actionLabel: meta.label, actionBadge: meta.badge, detailText, tooltip };
+    return { actionLabel: meta.label, actionBadge: meta.badge, detailText, tooltip, deltaBadge: formatDeltaBadge(deltaMinutes) };
   }
 
   _openIntensificationModal() {

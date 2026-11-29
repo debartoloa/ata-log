@@ -2,6 +2,13 @@
 
 Tutte le modifiche rilevanti a **ATALog** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
+## [v1.5.1] - 2026-11-29
+
+### Added
+- **Audit Log con navigazione giorno per giorno e `DELTA MINUTI` (`js/ui-admin.js`):**
+  - Intestazione **Audit Log (Tracciamento Modifiche) (N)** con selettore data condiviso (`<`, calendario con badge `Oggi`, `>`, pulsante `Oggi` e salto rapido all'ultimo giorno con attività).
+  - Colonna `Ora` (`HH:MM:SS`) e nuova colonna **`DELTA MINUTI`** con badge cromatici coerenti (`+N min` blu, `-N min` ambra, `0 min` neutro, `—` per azioni non orarie).
+
 ## [v1.5.0] - 2026-11-29
 
 ### Added
