@@ -2,6 +2,13 @@
 
 Tutte le modifiche rilevanti a **ATALog** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
+## [v1.4.2] - 2026-11-29
+
+### Changed
+- **Audit Log parlante in italiano (`js/ui-admin.js`, `js/storage.js`):**
+  - Tradotti i codici azione in etichette italiane con badge semantici (*Timbratura approvata*, *Timbratura respinta*, *Inserimento manuale*, *Orario / causale rettificati*, *Timbratura eliminata*, *Giustificativo inserito*, ecc.).
+  - Sostituiti gli UUID grezzi nella colonna **Oggetto / Dettaglio** con Nome e Cognome del dipendente, tipo evento, data/ora e variazioni effettuate (con ID tecnico visibile solo come tooltip al passaggio del mouse).
+
 ## [v1.4.1] - 2026-11-29
 
 ### Changed

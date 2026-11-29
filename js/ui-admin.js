@@ -506,14 +506,18 @@ export class AdminView {
         : ''}
     </td></tr>`;
 
+    const punchMap = Object.fromEntries(punches.map((p) => [p.id, p]));
     const auditHtml = (auditLogs || [])
       .slice(0, 25)
-      .map((a) => `<tr>
-        <td>${new Date(a.created_at).toLocaleString('it-IT')}</td>
-        <td>${a.actor_email} (${a.actor_role})</td>
-        <td><span class="badge badge-neutral">${a.action}</span></td>
-        <td>${a.entity_type}: <span class="mono">${a.entity_id}</span></td>
-      </tr>`)
+      .map((a) => {
+        const { actionLabel, actionBadge, detailText, tooltip } = this._formatAuditRow(a, empMap, punchMap);
+        return `<tr>
+          <td>${new Date(a.created_at).toLocaleString('it-IT')}</td>
+          <td>${a.actor_email} <span class="text-muted">(${a.actor_role})</span></td>
+          <td><span class="badge ${actionBadge}">${actionLabel}</span></td>
+          <td title="${tooltip}">${detailText}</td>
+        </tr>`;
+      })
       .join('');
 
     container.innerHTML = `
@@ -563,7 +567,7 @@ export class AdminView {
         <h3 class="card-title">Audit Log (Tracciamento Modifiche)</h3>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Data/Ora</th><th>Operatore</th><th>Azione</th><th>Oggetto</th></tr></thead>
+            <thead><tr><th>Data/Ora</th><th>Operatore</th><th>Azione</th><th>Oggetto / Dettaglio</th></tr></thead>
             <tbody>${auditHtml || '<tr><td colspan="4" class="text-muted">Nessun evento di audit.</td></tr>'}</tbody>
           </table>
         </div>
@@ -1350,5 +1354,86 @@ export class AdminView {
         });
       }
     );
+  }
+
+  _formatAuditRow(a, empMap, punchMap) {
+    const ACTION_META = {
+      APPROVAL_APPROVED: { label: 'Timbratura approvata', badge: 'badge-green' },
+      APPROVAL_REJECTED: { label: 'Timbratura respinta', badge: 'badge-red' },
+      MANUAL_PUNCH: { label: 'Inserimento manuale', badge: 'badge-blue' },
+      PUNCH_CREATED: { label: 'Inserimento manuale', badge: 'badge-blue' },
+      EDIT_PUNCH: { label: 'Orario / causale rettificati', badge: 'badge-amber' },
+      PUNCH_UPDATED: { label: 'Orario / causale rettificati', badge: 'badge-amber' },
+      DELETE_PUNCH: { label: 'Timbratura eliminata', badge: 'badge-red' },
+      PUNCH_DELETED: { label: 'Timbratura eliminata', badge: 'badge-red' },
+      CREATE_ABSENCE: { label: 'Giustificativo inserito', badge: 'badge-neutral' },
+      JUSTIFICATION_ADDED: { label: 'Giustificativo inserito', badge: 'badge-neutral' },
+      DELETE_ABSENCE: { label: 'Giustificativo rimosso', badge: 'badge-amber' },
+      CREATE_EMPLOYEE: { label: 'Dipendente aggiunto', badge: 'badge-blue' },
+      UPDATE_EMPLOYEE: { label: 'Anagrafica aggiornata', badge: 'badge-amber' },
+      REGENERATE_QR: { label: 'Badge QR rigenerato', badge: 'badge-amber' },
+      UPDATE_SETTINGS: { label: 'Impostazioni aggiornate', badge: 'badge-neutral' },
+      CREATE_PLESSO: { label: 'Plesso aggiunto', badge: 'badge-blue' },
+      CREATE_PERIOD: { label: 'Periodo calendario aggiunto', badge: 'badge-blue' },
+      DELETE_PERIOD: { label: 'Periodo calendario rimosso', badge: 'badge-amber' },
+      REGISTER_KIOSK: { label: 'Tablet Kiosk registrato', badge: 'badge-blue' },
+      CREATE_ADMIN_USER: { label: 'Utenza creata', badge: 'badge-blue' },
+      SUPERADMIN_PWD_RESET: { label: 'Reset password tecnico', badge: 'badge-amber' },
+      SEED_INIT: { label: 'Inizializzazione archivio', badge: 'badge-neutral' }
+    };
+
+    const meta = ACTION_META[a.action] || { label: a.action, badge: 'badge-neutral' };
+    const tooltip = `${a.entity_type}: ${a.entity_id}`;
+    const dirLabel = (dir) =>
+      dir === 'IN' ? 'Ingresso' : dir === 'OUT' ? 'Uscita' : dir === 'BREAK_OUT' ? 'Uscita Pausa' : dir === 'BREAK_IN' ? 'Rientro Pausa' : dir || '';
+
+    const before = a.before_data || {};
+    const after = a.after_data || {};
+    let detailText = '';
+
+    if (a.entity_type === 'punch') {
+      const ref = after.punched_at ? after : before.punched_at ? before : punchMap[a.entity_id] || {};
+      const emp = empMap[ref.employee_id || after.employee_id || before.employee_id];
+      const empName = emp ? `${emp.last_name} ${emp.first_name}` : 'Dipendente';
+      const when = ref.work_date ? `${formatDateIT(ref.work_date)} ${formatTimeIT(ref.punched_at)}` : '';
+      const dir = dirLabel(ref.direction);
+
+      if ((a.action === 'EDIT_PUNCH' || a.action === 'PUNCH_UPDATED') && before.punched_at && after.punched_at) {
+        const changes = [];
+        if (before.punched_at !== after.punched_at) {
+          changes.push(`Orario: ${formatTimeIT(before.punched_at)} → ${formatTimeIT(after.punched_at)}`);
+        }
+        if (before.reason !== after.reason) {
+          changes.push(`Causale: ${PUNCH_REASONS[before.reason]?.label || before.reason} → ${PUNCH_REASONS[after.reason]?.label || after.reason}`);
+        }
+        detailText = `<strong>${empName}</strong> — ${changes.join(', ') || `${dir} ${when}`}`;
+      } else {
+        const reasonTxt = ref.reason && ref.reason !== 'STANDARD' ? ` (${PUNCH_REASONS[ref.reason]?.label || ref.reason})` : '';
+        detailText = `<strong>${empName}</strong> — ${[dir, when].filter(Boolean).join(' ')}${reasonTxt}`;
+      }
+    } else if (a.entity_type === 'absence') {
+      const ref = after.employee_id ? after : before;
+      const emp = empMap[ref.employee_id];
+      const empName = emp ? `${emp.last_name} ${emp.first_name}` : 'Dipendente';
+      const absType = ABSENCE_TYPES[ref.type] || ref.type || 'Giustificativo';
+      const periodTxt = ref.start_date ? `${formatDateIT(ref.start_date)} → ${formatDateIT(ref.end_date || ref.start_date)}` : '';
+      detailText = `<strong>${empName}</strong> — ${absType} (${periodTxt})`;
+    } else if (a.entity_type === 'employee') {
+      const emp = empMap[a.entity_id];
+      const empName = emp ? `${emp.last_name} ${emp.first_name}` : after.last_name ? `${after.last_name} ${after.first_name}` : 'Dipendente';
+      detailText = a.action === 'REGENERATE_QR' ? `<strong>${empName}</strong> — Nuovo badge QR emesso` : `<strong>${empName}</strong>`;
+    } else if (a.entity_type === 'settings') {
+      detailText = `Parametri istituto (${after.institute_name || 'Aggiornati'})`;
+    } else if (a.entity_type === 'plesso') {
+      detailText = `Plesso: <strong>${after.name || a.entity_id}</strong>`;
+    } else if (a.entity_type === 'kiosk_device') {
+      detailText = `Postazione: <strong>${after.name || a.entity_id}</strong>`;
+    } else if (a.entity_type === 'profile') {
+      detailText = `Utente: <strong>${after.email || a.entity_id}</strong>`;
+    } else {
+      detailText = after.message || `${a.entity_type}`;
+    }
+
+    return { actionLabel: meta.label, actionBadge: meta.badge, detailText, tooltip };
   }
 }

@@ -3,25 +3,25 @@
  * Strategia: Network-First con fallback Cache per asset locali (percorsi relativi ./)
  */
 
-const CACHE_NAME = 'atalog-v1.4.1';
+const CACHE_NAME = 'atalog-v1.4.2';
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/style.css?v=1.4.1',
-  './js/config.js?v=1.4.1',
-  './js/time-engine.js?v=1.4.1',
-  './js/qr-gen.js?v=1.4.1',
-  './js/qr-scanner.js?v=1.4.1',
-  './js/offline-queue.js?v=1.4.1',
-  './js/super-auth.js?v=1.4.1',
-  './js/storage.js?v=1.4.1',
-  './js/api.js?v=1.4.1',
-  './js/export.js?v=1.4.1',
-  './js/ui-kiosk.js?v=1.4.1',
-  './js/ui-admin.js?v=1.4.1',
-  './js/app.js?v=1.4.1',
+  './css/style.css?v=1.4.2',
+  './js/config.js?v=1.4.2',
+  './js/time-engine.js?v=1.4.2',
+  './js/qr-gen.js?v=1.4.2',
+  './js/qr-scanner.js?v=1.4.2',
+  './js/offline-queue.js?v=1.4.2',
+  './js/super-auth.js?v=1.4.2',
+  './js/storage.js?v=1.4.2',
+  './js/api.js?v=1.4.2',
+  './js/export.js?v=1.4.2',
+  './js/ui-kiosk.js?v=1.4.2',
+  './js/ui-admin.js?v=1.4.2',
+  './js/app.js?v=1.4.2',
   './icon-192.png',
   './icon-512.png'
 ];

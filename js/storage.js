@@ -762,7 +762,14 @@ export class LocalDemoAdapter {
     p.approval_note = approvalNote || '';
     p.approved_by = actor.id;
     p.approved_at = new Date().toISOString();
-    this._pushAudit(db, actor, `APPROVAL_${status}`, 'punch', punchId, before, { approval_status: status, approval_note: p.approval_note });
+    this._pushAudit(db, actor, `APPROVAL_${status}`, 'punch', punchId, before, {
+      approval_status: status,
+      approval_note: p.approval_note,
+      employee_id: p.employee_id,
+      work_date: p.work_date,
+      punched_at: p.punched_at,
+      direction: p.direction
+    });
     await this._save(db);
     return { ok: true };
   }
