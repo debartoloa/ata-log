@@ -2,6 +2,15 @@
 
 Tutte le modifiche rilevanti a **ATALog** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
+## [v1.6.0] - 2026-11-29
+
+### Added
+- **Ruolo RBAC `AMMINISTRATIVO` (Assistente Amministrativo abilitato):**
+  - Accesso limitato a **Quadro Presenze** (`+ Timbratura Manuale`, `+ Giustificativo`, `+ Intensificazione`), **Riepiloghi & Totali** (con Scheda Individuale, Stampa/PDF ed Export CSV), **Ultime Timbrature Registrate** e **Giustificativi & Assenze**.
+  - Sezioni **Validazioni DSGA**, **Audit Log**, **Personale ATA & Badge QR** e **Impostazioni DSGA** nascoste nella UI e bloccate lato dati (`assertRole` in `js/storage.js`, `js/api.js`) e policy **RLS** su `supabase/schema.sql`.
+  - Inserimenti manuali/intensificazioni di `AMMINISTRATIVO` tracciati con il proprio utente/ruolo e forzati in stato `Da validare` (`PENDING`) per la DSGA.
+  - Gestione abilitazione/revoca degli utenti dalla DSGA in Impostazioni (`setProfileActive`), più account demo pronto `martire@scuola.edu.it` / `amm1234`.
+
 ## [v1.5.1] - 2026-11-29
 
 ### Added

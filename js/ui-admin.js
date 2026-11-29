@@ -59,6 +59,10 @@ export class AdminView {
     return this.user?.role === 'DSGA' || this.user?.role === 'SUPERADMIN';
   }
 
+  get isAmministrativo() {
+    return this.user?.role === 'AMMINISTRATIVO';
+  }
+
   async mount() {
     await this.refreshData();
   }
@@ -66,7 +70,7 @@ export class AdminView {
   async refreshData() {
     this.setLoading(true, 'Caricamento dati presenze...');
     try {
-      this.bundle = await this.repo.adapter.loadAdminBundle();
+      this.bundle = await this.repo.adapter.loadAdminBundle(this.user);
       this.render();
     } catch (err) {
       this.rootEl.innerHTML = `
@@ -104,7 +108,7 @@ export class AdminView {
           <span class="version-pill">${APP_VERSION}</span>
         </div>
         <div class="header-actions">
-          <span class="badge ${this.isDsga ? 'badge-blue' : 'badge-neutral'}">${this.user.role}</span>
+          <span class="badge ${this.isDsga ? 'badge-blue' : this.isAmministrativo ? 'badge-amber' : 'badge-neutral'}">${this.isAmministrativo ? 'Assistente Amministrativo' : this.user.role}</span>
           <button type="button" id="admin-refresh-btn" class="btn btn-sm btn-ghost-white">Aggiorna</button>
           <button type="button" id="admin-logout-btn" class="btn btn-sm btn-ghost-white">Esci</button>
         </div>
@@ -119,13 +123,22 @@ export class AdminView {
         <button type="button" class="nav-tab ${this.activeTab === 'reports' ? 'active' : ''}" data-tab="reports">
           <span>Riepiloghi</span>
         </button>
-        <button type="button" class="nav-tab ${this.activeTab === 'approvals' ? 'active' : ''}" data-tab="approvals">
-          <span>Validazioni ${pendingCount > 0 ? `(${pendingCount})` : ''}</span>
-        </button>
-        <button type="button" class="nav-tab ${this.activeTab === 'staff' ? 'active' : ''}" data-tab="staff">
-          <span>Personale & QR</span>
-        </button>
-        ${this.isDsga ? `<button type="button" class="nav-tab ${this.activeTab === 'settings' ? 'active' : ''}" data-tab="settings"><span>Impostazioni</span></button>` : ''}
+        ${this.isAmministrativo ? `
+          <button type="button" class="nav-tab ${this.activeTab === 'punches' ? 'active' : ''}" data-tab="punches">
+            <span>Timbrature</span>
+          </button>
+          <button type="button" class="nav-tab ${this.activeTab === 'absences' ? 'active' : ''}" data-tab="absences">
+            <span>Giustificativi</span>
+          </button>
+        ` : `
+          <button type="button" class="nav-tab ${this.activeTab === 'approvals' ? 'active' : ''}" data-tab="approvals">
+            <span>Validazioni ${pendingCount > 0 ? `(${pendingCount})` : ''}</span>
+          </button>
+          <button type="button" class="nav-tab ${this.activeTab === 'staff' ? 'active' : ''}" data-tab="staff">
+            <span>Personale & QR</span>
+          </button>
+          ${this.isDsga ? `<button type="button" class="nav-tab ${this.activeTab === 'settings' ? 'active' : ''}" data-tab="settings"><span>Impostazioni</span></button>` : ''}
+        `}
       </nav>
     `;
 
@@ -142,9 +155,12 @@ export class AdminView {
     const container = document.getElementById('admin-tab-content');
     if (this.activeTab === 'today') this._renderTodayTab(container);
     else if (this.activeTab === 'reports') this._renderReportsTab(container);
-    else if (this.activeTab === 'approvals') this._renderApprovalsTab(container);
-    else if (this.activeTab === 'staff') this._renderStaffTab(container);
+    else if (this.activeTab === 'punches' && this.isAmministrativo) this._renderAmministrativoPunchesTab(container);
+    else if (this.activeTab === 'absences' && this.isAmministrativo) this._renderAmministrativoAbsencesTab(container);
+    else if (this.activeTab === 'approvals' && !this.isAmministrativo) this._renderApprovalsTab(container);
+    else if (this.activeTab === 'staff' && !this.isAmministrativo) this._renderStaffTab(container);
     else if (this.activeTab === 'settings' && this.isDsga) this._renderSettingsTab(container);
+    else this._renderTodayTab(container);
   }
 
   _attachBrandLongPress() {
@@ -934,10 +950,15 @@ export class AdminView {
 
       <div class="card">
         <div class="card-title">
-          <span>Utenze Segreteria & DSGA</span>
-          ${this.repo.mode === 'demo' ? '<button type="button" id="btn-add-user" class="btn btn-primary btn-sm">+ Nuova Utenza Demo</button>' : '<span class="text-muted">Su Supabase gestisci gli utenti da Authentication + profiles</span>'}
+          <span>Utenze Segreteria, Amministrativi & DSGA</span>
+          ${this.repo.mode === 'demo' ? '<button type="button" id="btn-add-user" class="btn btn-primary btn-sm">+ Nuova Utenza Demo</button>' : '<span class="text-muted">Su Supabase gestisci i nuovi utenti da Authentication + profiles</span>'}
         </div>
-        <ul>${profiles.map((pr) => `<li><strong>${pr.full_name || pr.email}</strong> — ${pr.email} <span class="badge badge-neutral">${pr.role}</span></li>`).join('')}</ul>
+        <ul>${profiles.map((pr) => `<li>
+          <strong>${pr.full_name || pr.email}</strong> — ${pr.email}
+          <span class="badge ${pr.role === 'DSGA' ? 'badge-blue' : pr.role === 'AMMINISTRATIVO' ? 'badge-amber' : 'badge-neutral'}">${pr.role}</span>
+          <span class="badge ${pr.active !== false ? 'badge-green' : 'badge-red'}">${pr.active !== false ? 'Abilitato' : 'Revocato'}</span>
+          ${pr.id !== this.user?.id ? `<button type="button" class="btn btn-sm btn-outline btn-toggle-profile" data-id="${pr.id}" data-active="${pr.active !== false ? '1' : '0'}">${pr.active !== false ? 'Revoca' : 'Abilita'}</button>` : ''}
+        </li>`).join('')}</ul>
       </div>
     `;
 
@@ -1056,12 +1077,27 @@ export class AdminView {
       });
     });
 
+    document.querySelectorAll('.btn-toggle-profile').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const nextActive = btn.dataset.active !== '1';
+        this.setLoading(true, nextActive ? 'Abilitazione utenza...' : 'Revoca utenza...');
+        try {
+          await this.repo.adapter.setProfileActive(btn.dataset.id, nextActive, this.user);
+          await this.refreshData();
+        } catch (err) {
+          alert(err.message);
+        } finally {
+          this.setLoading(false);
+        }
+      });
+    });
+
     document.getElementById('btn-add-user')?.addEventListener('click', () => {
-      this.openModal('Nuova Utenza Segreteria (Demo)', `<form id="user-form">
+      this.openModal('Nuova Utenza Amministrativa (Demo)', `<form id="user-form">
         <div class="form-group"><label>Nome Completo</label><input type="text" id="uf-name" required></div>
         <div class="form-group"><label>Email</label><input type="email" id="uf-email" required></div>
-        <div class="form-group"><label>Ruolo</label><select id="uf-role"><option value="SEGRETERIA">SEGRETERIA</option><option value="DSGA">DSGA</option></select></div>
-        <div class="form-group"><label>Password iniziale</label><input type="text" id="uf-pwd" value="segr1234" required></div>
+        <div class="form-group"><label>Ruolo</label><select id="uf-role"><option value="AMMINISTRATIVO">Assistente Amministrativo (AMMINISTRATIVO)</option><option value="SEGRETERIA">Segreteria (SEGRETERIA)</option><option value="DSGA">DSGA</option></select></div>
+        <div class="form-group"><label>Password iniziale</label><input type="text" id="uf-pwd" value="amm1234" required></div>
         <button type="submit" class="btn btn-primary" style="width:100%;">Crea Utenza</button>
       </form>`, () => {
         document.getElementById('user-form').addEventListener('submit', async (e) => {
@@ -1549,6 +1585,8 @@ export class AdminView {
       DELETE_PERIOD: { label: 'Periodo calendario rimosso', badge: 'badge-amber' },
       REGISTER_KIOSK: { label: 'Tablet Kiosk registrato', badge: 'badge-blue' },
       CREATE_ADMIN_USER: { label: 'Utenza creata', badge: 'badge-blue' },
+      PROFILE_ACTIVATED: { label: 'Utenza abilitata', badge: 'badge-green' },
+      PROFILE_REVOKED: { label: 'Utenza revocata', badge: 'badge-red' },
       SUPERADMIN_PWD_RESET: { label: 'Reset password tecnico', badge: 'badge-amber' },
       SEED_INIT: { label: 'Inizializzazione archivio', badge: 'badge-neutral' }
     };
@@ -1733,6 +1771,154 @@ export class AdminView {
         }, this.user);
         this.closeModal();
         await this.refreshData();
+      });
+    });
+  }
+
+  _renderAmministrativoPunchesTab(container) {
+    const { punches, employees, absences, settings, schedulePeriods } = this.bundle;
+    const empMap = Object.fromEntries(employees.map((e) => [e.id, e]));
+    const today = toLocalDateStr();
+    const targetDate = this.punchesDate || today;
+    const shiftDateStr = (dateStr, delta) => {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d + delta));
+      return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+    };
+
+    const dayPunches = punches
+      .filter((p) => p.work_date === targetDate)
+      .sort((a, b) => new Date(b.punched_at) - new Date(a.punched_at));
+
+    const lastAvailableDate = punches.length > 0
+      ? punches.reduce((maxD, p) => (p.work_date > maxD ? p.work_date : maxD), punches[0].work_date)
+      : null;
+
+    const summaryCache = {};
+    const getSummaryFor = (empId) => {
+      if (!(empId in summaryCache)) {
+        const emp = empMap[empId];
+        summaryCache[empId] = emp
+          ? calculateDailySummary(emp, targetDate, punches, absences, settings, schedulePeriods, today)
+          : null;
+      }
+      return summaryCache[empId];
+    };
+
+    const recentHtml = dayPunches
+      .map((p) => {
+        const emp = empMap[p.employee_id];
+        const st = APPROVAL_STATUS[p.approval_status] || APPROVAL_STATUS.APPROVED;
+        const deltaMin = calculatePunchDeltaMinutes(p, emp, getSummaryFor(p.employee_id), settings);
+        const deltaBadge =
+          deltaMin > 0
+            ? `<span class="badge badge-blue">+${deltaMin} min</span>`
+            : deltaMin < 0
+              ? `<span class="badge badge-amber">${deltaMin} min</span>`
+              : '<span class="badge badge-neutral">0 min</span>';
+        return `<tr>
+          <td>${emp ? `${emp.last_name} ${emp.first_name}` : p.employee_id}</td>
+          <td>${formatTimeIT(p.punched_at)}</td>
+          <td><span class="badge badge-${p.direction === 'IN' || p.direction === 'BREAK_IN' ? 'green' : 'red'}">${p.direction}</span></td>
+          <td>${PUNCH_REASONS[p.reason]?.label || p.reason} ${p.is_manual ? '<span class="badge badge-neutral">Manuale</span>' : ''}</td>
+          <td>${deltaBadge}</td>
+          <td><span class="badge ${st.badge}">${st.label}</span></td>
+        </tr>`;
+      })
+      .join('');
+
+    const emptyDayHtml = `<tr><td colspan="6" style="padding:18px;text-align:center;">
+      <div class="text-muted" style="margin-bottom:8px;">Nessuna timbratura registrata per il giorno <strong>${formatDateIT(targetDate)}</strong>.</div>
+      ${lastAvailableDate && lastAvailableDate !== targetDate
+        ? `<button type="button" id="btn-jump-last-punch-day" class="btn btn-sm btn-outline">Vai all'ultimo giorno con timbrature (${formatDateIT(lastAvailableDate)})</button>`
+        : ''}
+    </td></tr>`;
+
+    container.innerHTML = `
+      <div class="toolbar-row">
+        <h1 style="margin:0;font-size:21px;color:var(--navy);">Consultazione Timbrature</h1>
+        <button type="button" id="btn-amm-manual-punch" class="btn btn-primary btn-sm">+ Timbratura Manuale</button>
+      </div>
+      <div class="card">
+        <div class="card-title">
+          <span>Ultime Timbrature Registrate (${dayPunches.length})</span>
+          ${this._renderDateNavHtml({ prefix: 'punch', targetDate, today })}
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Dipendente</th><th>Ora</th><th>Direzione</th><th>Causale</th><th>DELTA MINUTI</th><th>Stato</th></tr></thead>
+            <tbody>${recentHtml || emptyDayHtml}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btn-amm-manual-punch').addEventListener('click', () => this._openManualPunchModal());
+    this._bindDateNav({
+      prefix: 'punch',
+      targetDate,
+      today,
+      shiftDateStr,
+      onChange: (newDate) => {
+        this.setLoading(true, `Caricamento timbrature del ${formatDateIT(newDate)}...`);
+        this.punchesDate = newDate;
+        requestAnimationFrame(() => {
+          this.render();
+          this.setLoading(false);
+        });
+      }
+    });
+    document.getElementById('btn-jump-last-punch-day')?.addEventListener('click', () => {
+      if (lastAvailableDate) {
+        this.punchesDate = lastAvailableDate;
+        this.render();
+      }
+    });
+  }
+
+  _renderAmministrativoAbsencesTab(container) {
+    const { employees, absences } = this.bundle;
+    const empMap = Object.fromEntries(employees.map((e) => [e.id, e]));
+    const absHtml = absences
+      .map((a) => {
+        const emp = empMap[a.employee_id];
+        return `<tr>
+          <td>${emp ? `${emp.last_name} ${emp.first_name}` : a.employee_id}</td>
+          <td>${formatDateIT(a.start_date)} → ${formatDateIT(a.end_date)}</td>
+          <td><span class="badge badge-neutral">${ABSENCE_TYPES[a.type] || a.type}</span></td>
+          <td>${a.note || '-'}</td>
+          <td><button type="button" class="btn btn-sm btn-outline btn-del-abs" data-id="${a.id}">Rimuovi</button></td>
+        </tr>`;
+      })
+      .join('');
+
+    container.innerHTML = `
+      <div class="toolbar-row">
+        <h1 style="margin:0;font-size:21px;color:var(--navy);">Giustificativi & Assenze</h1>
+        <button type="button" id="btn-amm-new-abs" class="btn btn-primary btn-sm">+ Registra Giustificativo</button>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Dipendente</th><th>Periodo</th><th>Tipo</th><th>Note</th><th>Azioni</th></tr></thead>
+            <tbody>${absHtml || '<tr><td colspan="5" class="text-muted">Nessun giustificativo registrato.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btn-amm-new-abs').addEventListener('click', () => this._openAbsenceModal());
+    document.querySelectorAll('.btn-del-abs').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        this.setLoading(true, 'Rimozione giustificativo...');
+        try {
+          await this.repo.adapter.deleteAbsence(btn.dataset.id, this.user);
+          await this.refreshData();
+        } catch (err) {
+          alert(err.message);
+        } finally {
+          this.setLoading(false);
+        }
       });
     });
   }

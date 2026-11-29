@@ -183,7 +183,7 @@ function renderLoginScreen() {
         </form>
         <div class="flex-between" style="margin-top:12px;">
           <button type="button" id="btn-reset-pwd" class="btn btn-sm btn-outline">Password dimenticata?</button>
-          ${isDemo ? '<span class="text-muted">Demo Segreteria: segreteria@scuola.edu.it / segr1234</span>' : ''}
+          ${isDemo ? '<span class="text-muted">Segreteria: segreteria@scuola.edu.it / segr1234 • Amministrativo: martire@scuola.edu.it / amm1234</span>' : ''}
         </div>
       </div>
 
