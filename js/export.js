@@ -22,6 +22,7 @@ export function exportSummaryCSV(rows, periodLabel, plessiMap) {
     'Straordinario Totale',
     'Straordinario Approvato',
     'Straordinario Da Validare',
+    'Intensificazioni Approvate',
     'Debito Orario',
     'Orari Scivolati'
   ];
@@ -47,6 +48,7 @@ export function exportSummaryCSV(rows, periodLabel, plessiMap) {
       formatMinutes(r.overtimeMinutes),
       formatMinutes(r.overtimeApprovedMinutes),
       formatMinutes(r.overtimePendingMinutes),
+      formatMinutes(r.intensificationMinutes || 0),
       formatMinutes(r.deficitMinutes),
       r.slippedCount
     ];
@@ -209,7 +211,7 @@ export function printEmployeeDetailReport({
       <div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;"><strong>Presenze:</strong> ${totals.presentDays} gg<br><strong>Giustificativi:</strong> ${totals.justifiedAbsenceDays} gg<br><strong>Assenze N.G.:</strong> ${totals.missingDays} gg</div>
       <div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;"><strong>Ore Dovute:</strong> ${formatMinutes(totals.expectedMinutes)}<br><strong>Ore Lavorate:</strong> ${formatMinutes(totals.workedMinutes)}</div>
       <div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;"><strong>Saldo Periodo:</strong> ${formatMinutes(totals.balanceMinutes, true)}<br><strong>Debito Orario:</strong> ${formatMinutes(totals.deficitMinutes)}</div>
-      <div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;"><strong>Straordinario Tot.:</strong> ${formatMinutes(totals.overtimeMinutes)}<br><strong>Approvato:</strong> ${formatMinutes(totals.overtimeApprovedMinutes)}</div>
+      <div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;"><strong>Straordinario Tot.:</strong> ${formatMinutes(totals.overtimeMinutes)}<br><strong>Approvato:</strong> ${formatMinutes(totals.overtimeApprovedMinutes)}<br><strong>Intensificazioni:</strong> ${formatMinutes(totals.intensificationMinutes || 0)}</div>
     </div>
 
     <table>

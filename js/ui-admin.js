@@ -87,8 +87,10 @@ export class AdminView {
   }
 
   render() {
-    const { settings, punches } = this.bundle;
-    const pendingCount = punches.filter((p) => p.approval_status === 'PENDING').length;
+    const { settings, punches, intensifications } = this.bundle;
+    const pendingCount =
+      punches.filter((p) => p.approval_status === 'PENDING').length +
+      (intensifications || []).filter((i) => i.approval_status === 'PENDING').length;
 
     this.rootEl.innerHTML = `
       <header class="app-header">
@@ -173,14 +175,15 @@ export class AdminView {
 
   _renderTodayTab(container) {
     const today = toLocalDateStr();
-    const { employees, punches, absences, settings, schedulePeriods } = this.bundle;
+    const { employees, punches, absences, intensifications, intensificationTypes, settings, schedulePeriods } = this.bundle;
     const plessiMap = this._plessiMap();
+    const intTypeMap = Object.fromEntries((intensificationTypes || []).map((t) => [t.id, t]));
 
     const filtered = employees.filter(
       (e) => e.active !== false && (this.selectedPlesso === 'ALL' || e.plesso_id === this.selectedPlesso)
     );
     const summaries = filtered.map((emp) =>
-      calculateDailySummary(emp, today, punches, absences, settings, schedulePeriods, today)
+      calculateDailySummary(emp, today, punches, absences, settings, schedulePeriods, today, intensifications)
     );
 
     const presentCount = summaries.filter((s) => s.status === 'PRESENT' || s.status === 'COMPLETED').length;
@@ -226,6 +229,13 @@ export class AdminView {
         const tagsHtml = s.tags
           .map((t) => `<span class="badge badge-${PUNCH_REASONS[t]?.color || 'neutral'}">${PUNCH_REASONS[t]?.label || t}</span>`)
           .join(' ');
+        const intTagsHtml = (s.intensifications || [])
+          .map((it) => {
+            const tName = intTypeMap[it.type_id]?.name || 'Intensificazione';
+            const cls = it.approval_status === 'APPROVED' ? 'badge-blue' : it.approval_status === 'PENDING' ? 'badge-amber' : 'badge-red';
+            return `<span class="badge ${cls}">${tName} (+${it.minutes}m)</span>`;
+          })
+          .join(' ');
         const fixDir = s.status === 'ANOMALY_MISSING_IN' ? 'IN' : 'OUT';
         const fixBtn = s.isIncomplete
           ? `<button type="button" class="btn btn-sm btn-amber btn-fix-incomplete" data-emp-id="${s.employee.id}" data-date="${today}" data-dir="${fixDir}">Regolarizza</button>`
@@ -233,7 +243,7 @@ export class AdminView {
         return `<tr>
           <td>${this._empLinkHtml(s.employee)}<br><span class="text-muted">${QUALIFICATIONS[s.employee.qualification] || ''}</span></td>
           <td>${plessiMap[s.employee.plesso_id]?.name || '-'}</td>
-          <td><span class="badge ${meta.badge}">${meta.label}${absLabel}</span> ${tagsHtml}</td>
+          <td><span class="badge ${meta.badge}">${meta.label}${absLabel}</span> ${tagsHtml} ${intTagsHtml}</td>
           <td>${formatTimeIT(s.firstIn)}</td>
           <td>${formatTimeIT(s.lastOut)}</td>
           <td>${s.isIncomplete ? '<span class="badge badge-red">In sospeso</span>' : `${formatMinutes(s.workedMinutes)} / ${formatMinutes(s.expectedMinutes)}`}</td>
@@ -250,6 +260,7 @@ export class AdminView {
           ${this._plessoFilterHtml()}
           <button type="button" id="btn-new-manual-punch" class="btn btn-primary btn-sm">+ Timbratura Manuale</button>
           <button type="button" id="btn-new-absence" class="btn btn-outline btn-sm">+ Giustificativo</button>
+          <button type="button" id="btn-new-intensification" class="btn btn-outline btn-sm">+ Intensificazione</button>
         </div>
       </div>
 
@@ -289,6 +300,7 @@ export class AdminView {
     });
     document.getElementById('btn-new-manual-punch').addEventListener('click', () => this._openManualPunchModal());
     document.getElementById('btn-new-absence').addEventListener('click', () => this._openAbsenceModal());
+    document.getElementById('btn-new-intensification').addEventListener('click', () => this._openIntensificationModal());
     document.querySelectorAll('.btn-manual-punch').forEach((btn) => {
       btn.addEventListener('click', () => this._openManualPunchModal(btn.dataset.empId));
     });
@@ -320,7 +332,7 @@ export class AdminView {
 
   _renderReportsTab(container) {
     const today = toLocalDateStr();
-    const { employees, punches, absences, settings, schedulePeriods } = this.bundle;
+    const { employees, punches, absences, intensifications, settings, schedulePeriods } = this.bundle;
     const plessiMap = this._plessiMap();
     const { range, rows } = calculatePeriodAggregates(
       employees,
@@ -331,7 +343,8 @@ export class AdminView {
       this.reportMode,
       this.reportDate,
       this.selectedPlesso,
-      today
+      today,
+      intensifications
     );
 
     const rowsHtml = rows
@@ -345,6 +358,7 @@ export class AdminView {
         <td>${formatMinutes(r.workedMinutes)}</td>
         <td><strong style="color:${r.balanceMinutes < 0 ? 'var(--red)' : r.balanceMinutes > 0 ? 'var(--blue)' : 'var(--green)'}">${formatMinutes(r.balanceMinutes, true)}</strong></td>
         <td>${formatMinutes(r.overtimeMinutes)} <span class="text-muted">(App: ${formatMinutes(r.overtimeApprovedMinutes)})</span></td>
+        <td>${r.intensificationMinutes > 0 ? `<span class="badge badge-blue">+${r.intensificationMinutes}m</span>` : '0m'}</td>
         <td>${formatMinutes(r.deficitMinutes)}</td>
       </tr>`)
       .join('');
@@ -385,6 +399,7 @@ export class AdminView {
                 <th>Lavorato</th>
                 <th>Saldo</th>
                 <th>Straordinari</th>
+                <th>Intensif.</th>
                 <th>Debito</th>
               </tr>
             </thead>
@@ -421,9 +436,11 @@ export class AdminView {
   }
 
   _renderApprovalsTab(container) {
-    const { punches, employees, absences, settings, schedulePeriods, auditLogs } = this.bundle;
+    const { punches, employees, absences, intensifications, intensificationTypes, settings, schedulePeriods, auditLogs } = this.bundle;
     const empMap = Object.fromEntries(employees.map((e) => [e.id, e]));
+    const intTypeMap = Object.fromEntries((intensificationTypes || []).map((t) => [t.id, t]));
     const pending = punches.filter((p) => p.approval_status === 'PENDING');
+    const pendingInt = (intensifications || []).filter((i) => i.approval_status === 'PENDING');
     const today = toLocalDateStr();
     const targetDate = this.punchesDate || today;
 
@@ -506,6 +523,28 @@ export class AdminView {
         : ''}
     </td></tr>`;
 
+    const pendingIntHtml = pendingInt
+      .map((it) => {
+        const emp = empMap[it.employee_id];
+        const t = intTypeMap[it.type_id];
+        const rep = it.replaced_employee_id ? empMap[it.replaced_employee_id] : null;
+        const repTxt = rep ? `Sostituito: <strong>${rep.last_name} ${rep.first_name}</strong>` : '-';
+        return `<tr>
+          <td><strong>${emp ? `${emp.last_name} ${emp.first_name}` : it.employee_id}</strong></td>
+          <td>${formatDateIT(it.work_date)}</td>
+          <td>${t?.name || 'Intensificazione'} <span class="badge badge-blue">+${it.minutes} min</span></td>
+          <td>${repTxt}</td>
+          <td>${it.note || '-'}</td>
+          <td class="flex-gap">
+            ${this.isDsga
+              ? `<button type="button" class="btn btn-green btn-sm btn-approve-int" data-id="${it.id}" data-status="APPROVED">Approva</button>
+                 <button type="button" class="btn btn-red btn-sm btn-approve-int" data-id="${it.id}" data-status="REJECTED">Respingi</button>`
+              : '<span class="text-muted">In attesa DSGA</span>'}
+          </td>
+        </tr>`;
+      })
+      .join('');
+
     const punchMap = Object.fromEntries(punches.map((p) => [p.id, p]));
     const auditHtml = (auditLogs || [])
       .slice(0, 25)
@@ -532,6 +571,16 @@ export class AdminView {
           <table>
             <thead><tr><th>Dipendente</th><th>Data/Ora</th><th>Tipo</th><th>Causale</th><th>Nota</th><th>Decisione</th></tr></thead>
             <tbody>${pendingHtml || '<tr><td colspan="6" class="text-muted">Nessuna richiesta in attesa.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Intensificazioni da validare (${pendingInt.length})</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Dipendente</th><th>Data</th><th>Mansione</th><th>Collega Sostituito</th><th>Note</th><th>Decisione</th></tr></thead>
+            <tbody>${pendingIntHtml || '<tr><td colspan="6" class="text-muted">Nessuna intensificazione in attesa.</td></tr>'}</tbody>
           </table>
         </div>
       </div>
@@ -620,6 +669,20 @@ export class AdminView {
         this.setLoading(true, 'Aggiornamento validazione...');
         try {
           await this.repo.adapter.setPunchApproval(btn.dataset.id, btn.dataset.status, '', this.user);
+          await this.refreshData();
+        } catch (err) {
+          alert(err.message);
+        } finally {
+          this.setLoading(false);
+        }
+      });
+    });
+
+    document.querySelectorAll('.btn-approve-int').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        this.setLoading(true, 'Aggiornamento intensificazione...');
+        try {
+          await this.repo.adapter.setIntensificationApproval(btn.dataset.id, btn.dataset.status, this.user);
           await this.refreshData();
         } catch (err) {
           alert(err.message);
@@ -820,6 +883,19 @@ export class AdminView {
 
       <div class="card">
         <div class="card-title">
+          <span>Catalogo Intensificazioni (Piano delle Attività DSGA)</span>
+          <button type="button" id="btn-add-int-type" class="btn btn-primary btn-sm">+ Nuova Tipologia</button>
+        </div>
+        <ul>${(this.bundle.intensificationTypes || []).map((t) => `<li>
+          <strong>${t.name}</strong> (+${t.minutes} min)
+          ${t.requires_colleague ? '<span class="badge badge-amber">Richiede collega</span>' : ''}
+          <span class="badge ${t.active !== false ? 'badge-green' : 'badge-neutral'}">${t.active !== false ? 'Attiva' : 'Disattivata'}</span>
+          <button type="button" class="btn btn-sm btn-outline btn-toggle-int-type" data-id="${t.id}">${t.active !== false ? 'Disattiva' : 'Attiva'}</button>
+        </li>`).join('') || '<li class="text-muted">Nessuna tipologia configurata.</li>'}</ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
           <span>Plessi Scolastici</span>
           <button type="button" id="btn-add-plesso" class="btn btn-primary btn-sm">+ Nuovo Plesso</button>
         </div>
@@ -870,6 +946,16 @@ export class AdminView {
       } finally {
         this.setLoading(false);
       }
+    });
+
+    document.getElementById('btn-add-int-type').addEventListener('click', () => this._openIntensificationTypeModal());
+    document.querySelectorAll('.btn-toggle-int-type').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const t = (this.bundle.intensificationTypes || []).find((x) => x.id === btn.dataset.id);
+        if (!t) return;
+        await this.repo.adapter.saveIntensificationType({ ...t, active: !(t.active !== false) }, this.user);
+        await this.refreshData();
+      });
     });
 
     document.getElementById('btn-add-plesso').addEventListener('click', () => {
@@ -1147,8 +1233,10 @@ export class AdminView {
     const emp = this.bundle.employees.find((e) => e.id === empId);
     if (!emp) return;
 
-    const { punches, absences, settings, schedulePeriods } = this.bundle;
+    const { punches, absences, intensifications, intensificationTypes, settings, schedulePeriods } = this.bundle;
     const plessiMap = this._plessiMap();
+    const empMap = Object.fromEntries(this.bundle.employees.map((e) => [e.id, e]));
+    const intTypeMap = Object.fromEntries((intensificationTypes || []).map((t) => [t.id, t]));
     const today = toLocalDateStr();
     const range = getPeriodRange(mode, dateStr);
     const effectiveEnd = range.end > today && mode !== 'day' ? today : range.end;
@@ -1160,6 +1248,7 @@ export class AdminView {
       balanceMinutes: 0,
       overtimeMinutes: 0,
       overtimeApprovedMinutes: 0,
+      intensificationMinutes: 0,
       deficitMinutes: 0,
       presentDays: 0,
       justifiedAbsenceDays: 0,
@@ -1168,12 +1257,13 @@ export class AdminView {
 
     const dailyRows = [];
     for (const d of dates) {
-      const s = calculateDailySummary(emp, d, punches, absences, settings, schedulePeriods, today);
+      const s = calculateDailySummary(emp, d, punches, absences, settings, schedulePeriods, today, intensifications);
       totals.expectedMinutes += s.expectedMinutes;
       totals.workedMinutes += s.workedMinutes;
       totals.balanceMinutes += s.balanceMinutes;
       totals.overtimeMinutes += s.overtimeMinutes;
       totals.overtimeApprovedMinutes += s.overtimeApprovedMinutes;
+      totals.intensificationMinutes += s.intensificationApprovedMinutes || 0;
       totals.deficitMinutes += s.deficitMinutes;
 
       if (s.status === 'PRESENT' || s.status === 'COMPLETED' || s.status === 'ANOMALY_MISSING_OUT' || s.status === 'ANOMALY_MISSING_IN') {
@@ -1203,6 +1293,15 @@ export class AdminView {
         reasonText = s.tags.map((t) => PUNCH_REASONS[t]?.label || t).join(', ');
       } else if (s.punches.length > 0) {
         reasonText = 'Standard';
+      }
+      if (s.intensifications && s.intensifications.length > 0) {
+        const intDescs = s.intensifications.map((it) => {
+          const tName = intTypeMap[it.type_id]?.name || 'Intensificazione';
+          const rep = it.replaced_employee_id ? empMap[it.replaced_employee_id] : null;
+          const repTxt = rep ? ` — Sostituito: ${rep.last_name} ${rep.first_name}` : '';
+          return `${tName}${repTxt} (+${it.minutes}m)`;
+        });
+        reasonText = reasonText === '-' ? intDescs.join('; ') : `${reasonText} | ${intDescs.join('; ')}`;
       }
 
       const lastOutPunch = [...s.punches].reverse().find((p) => p.direction === 'OUT');
@@ -1234,6 +1333,9 @@ export class AdminView {
       if (s.absence?.note) notes.push(s.absence.note);
       for (const p of s.punches) {
         if (p.note) notes.push(p.note);
+      }
+      for (const it of s.intensifications || []) {
+        if (it.note) notes.push(it.note);
       }
 
       dailyRows.push({
@@ -1305,7 +1407,7 @@ export class AdminView {
         <div class="kpi-card kpi-green"><div class="kpi-value">${totals.presentDays}</div><div class="kpi-label">Presenze (gg)</div></div>
         <div class="kpi-card"><div class="kpi-value">${totals.justifiedAbsenceDays} / ${totals.missingDays}</div><div class="kpi-label">Giustif. / N.G.</div></div>
         <div class="kpi-card kpi-blue"><div class="kpi-value">${formatMinutes(totals.workedMinutes)}</div><div class="kpi-label">Lavorate / ${formatMinutes(totals.expectedMinutes)}</div></div>
-        <div class="kpi-card kpi-amber"><div class="kpi-value">${formatMinutes(totals.balanceMinutes, true)}</div><div class="kpi-label">Saldo (Straord: ${formatMinutes(totals.overtimeApprovedMinutes)})</div></div>
+        <div class="kpi-card kpi-amber"><div class="kpi-value">${formatMinutes(totals.balanceMinutes, true)}</div><div class="kpi-label">Saldo (Straord: ${formatMinutes(totals.overtimeApprovedMinutes)} • Intensif: ${formatMinutes(totals.intensificationMinutes)})</div></div>
       </div>
 
       <div class="table-wrap">
@@ -1369,6 +1471,11 @@ export class AdminView {
       CREATE_ABSENCE: { label: 'Giustificativo inserito', badge: 'badge-neutral' },
       JUSTIFICATION_ADDED: { label: 'Giustificativo inserito', badge: 'badge-neutral' },
       DELETE_ABSENCE: { label: 'Giustificativo rimosso', badge: 'badge-amber' },
+      INTENSIFICATION_ADDED: { label: 'Intensificazione inserita', badge: 'badge-blue' },
+      INTENSIFICATION_APPROVED: { label: 'Intensificazione approvata', badge: 'badge-green' },
+      INTENSIFICATION_REJECTED: { label: 'Intensificazione respinta', badge: 'badge-red' },
+      INTENSIFICATION_DELETED: { label: 'Intensificazione eliminata', badge: 'badge-red' },
+      INTENSIFICATION_TYPE_SAVED: { label: 'Catalogo intensificazioni', badge: 'badge-neutral' },
       CREATE_EMPLOYEE: { label: 'Dipendente aggiunto', badge: 'badge-blue' },
       UPDATE_EMPLOYEE: { label: 'Anagrafica aggiornata', badge: 'badge-amber' },
       REGENERATE_QR: { label: 'Badge QR rigenerato', badge: 'badge-amber' },
@@ -1418,6 +1525,16 @@ export class AdminView {
       const absType = ABSENCE_TYPES[ref.type] || ref.type || 'Giustificativo';
       const periodTxt = ref.start_date ? `${formatDateIT(ref.start_date)} → ${formatDateIT(ref.end_date || ref.start_date)}` : '';
       detailText = `<strong>${empName}</strong> — ${absType} (${periodTxt})`;
+    } else if (a.entity_type === 'intensification') {
+      const ref = after.employee_id ? after : before;
+      const emp = empMap[ref.employee_id];
+      const empName = emp ? `${emp.last_name} ${emp.first_name}` : 'Dipendente';
+      const rep = ref.replaced_employee_id ? empMap[ref.replaced_employee_id] : null;
+      const repTxt = rep ? ` (Sostituito: ${rep.last_name} ${rep.first_name})` : '';
+      const dateTxt = ref.work_date ? ` il ${formatDateIT(ref.work_date)}` : '';
+      detailText = `<strong>${empName}</strong> — ${after.type_name || 'Intensificazione'}${repTxt}${dateTxt} (+${ref.minutes || 0}m)`;
+    } else if (a.entity_type === 'intensification_type') {
+      detailText = `Tipologia: <strong>${after.name || a.entity_id}</strong> (+${after.minutes || 0}m)`;
     } else if (a.entity_type === 'employee') {
       const emp = empMap[a.entity_id];
       const empName = emp ? `${emp.last_name} ${emp.first_name}` : after.last_name ? `${after.last_name} ${after.first_name}` : 'Dipendente';
@@ -1435,5 +1552,104 @@ export class AdminView {
     }
 
     return { actionLabel: meta.label, actionBadge: meta.badge, detailText, tooltip };
+  }
+
+  _openIntensificationModal() {
+    const activeTypes = (this.bundle.intensificationTypes || []).filter((t) => t.active !== false);
+    if (activeTypes.length === 0) {
+      alert('Nessuna tipologia di intensificazione attiva. Configurala nelle Impostazioni DSGA.');
+      return;
+    }
+    const emps = this.bundle.employees.filter((e) => e.active !== false);
+    const empOpts = emps.map((e) => `<option value="${e.id}">${e.last_name} ${e.first_name}</option>`).join('');
+    const typeOpts = activeTypes
+      .map((t) => `<option value="${t.id}" data-req="${t.requires_colleague ? '1' : '0'}">${t.name} (+${t.minutes} min)</option>`)
+      .join('');
+    const today = toLocalDateStr();
+
+    this.openModal('Registra Intensificazione', `<form id="int-form">
+      <div class="form-group"><label>Dipendente</label><select id="int-emp">${empOpts}</select></div>
+      <div class="form-row">
+        <div class="form-group"><label>Dal</label><input type="date" id="int-start" value="${today}" required></div>
+        <div class="form-group"><label>Al</label><input type="date" id="int-end" value="${today}" required></div>
+      </div>
+      <div class="form-group"><label>Tipologia Mansione (Catalogo DSGA)</label><select id="int-type">${typeOpts}</select></div>
+      <div class="form-group ${activeTypes[0].requires_colleague ? '' : 'hidden'}" id="int-col-wrap">
+        <label>Collega Sostituito (obbligatorio)</label>
+        <select id="int-colleague"></select>
+      </div>
+      <div class="form-group"><label>Note</label><input type="text" id="int-note" placeholder="Dettaglio attività aggiuntiva"></div>
+      <div id="int-err"></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Salva Intensificazione</button>
+    </form>`, () => {
+      const empSel = document.getElementById('int-emp');
+      const typeSel = document.getElementById('int-type');
+      const colWrap = document.getElementById('int-col-wrap');
+      const colSel = document.getElementById('int-colleague');
+
+      const refreshColleagues = () => {
+        const curEmpId = empSel.value;
+        colSel.innerHTML =
+          '<option value="">-- Seleziona collega --</option>' +
+          emps
+            .filter((e) => e.id !== curEmpId)
+            .map((e) => `<option value="${e.id}">${e.last_name} ${e.first_name}</option>`)
+            .join('');
+      };
+      const syncReq = () => {
+        const req = typeSel.selectedOptions[0]?.dataset?.req === '1';
+        colWrap.classList.toggle('hidden', !req);
+        colSel.required = req;
+      };
+      empSel.addEventListener('change', refreshColleagues);
+      typeSel.addEventListener('change', syncReq);
+      refreshColleagues();
+      syncReq();
+
+      document.getElementById('int-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const req = typeSel.selectedOptions[0]?.dataset?.req === '1';
+        if (req && !colSel.value) {
+          document.getElementById('int-err').innerHTML = '<div class="error-box">Seleziona il collega sostituito.</div>';
+          return;
+        }
+        await this.repo.adapter.saveIntensification({
+          employee_id: empSel.value,
+          type_id: typeSel.value,
+          replaced_employee_id: req ? colSel.value : null,
+          start_date: document.getElementById('int-start').value,
+          end_date: document.getElementById('int-end').value,
+          note: document.getElementById('int-note').value.trim()
+        }, this.user);
+        this.closeModal();
+        await this.refreshData();
+      });
+    });
+  }
+
+  _openIntensificationTypeModal() {
+    this.openModal('Nuova Tipologia Intensificazione', `<form id="int-type-form">
+      <div class="form-group"><label>Nome Mansione</label><input type="text" id="itt-name" placeholder="Es. Pulizia Palestra" required></div>
+      <div class="form-group"><label>Minuti Riconosciuti</label><input type="number" id="itt-min" min="5" max="480" value="30" required></div>
+      <div class="form-group">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input type="checkbox" id="itt-req-col" style="width:auto;">
+          <span>Richiede specifica collega sostituito</span>
+        </label>
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Salva Tipologia</button>
+    </form>`, () => {
+      document.getElementById('int-type-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        await this.repo.adapter.saveIntensificationType({
+          name: document.getElementById('itt-name').value.trim(),
+          minutes: Number(document.getElementById('itt-min').value),
+          requires_colleague: document.getElementById('itt-req-col').checked,
+          active: true
+        }, this.user);
+        this.closeModal();
+        await this.refreshData();
+      });
+    });
   }
 }

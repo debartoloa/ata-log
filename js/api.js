@@ -134,7 +134,7 @@ export class SupabaseAdapter {
   }
 
   async loadAdminBundle() {
-    const [settingsArr, plessi, schedulePeriods, employees, punches, absences, kiosks, profiles, auditLogs] =
+    const [settingsArr, plessi, schedulePeriods, employees, punches, absences, intensificationTypes, intensifications, kiosks, profiles, auditLogs] =
       await Promise.all([
         this._fetch('/rest/v1/institute_settings?id=eq.1&select=*'),
         this._fetch('/rest/v1/plessi?order=name.asc&select=*'),
@@ -142,6 +142,8 @@ export class SupabaseAdapter {
         this._fetch('/rest/v1/employees?order=last_name.asc&select=*'),
         this._fetch('/rest/v1/punches?order=punched_at.desc&limit=5000&select=*'),
         this._fetch('/rest/v1/absences?order=start_date.desc&select=*'),
+        this._fetch('/rest/v1/intensification_types?order=name.asc&select=*').catch(() => []),
+        this._fetch('/rest/v1/intensifications?order=work_date.desc&limit=2000&select=*').catch(() => []),
         this._fetch('/rest/v1/kiosk_devices?select=id,name,plesso_id,active,last_seen_at,created_at'),
         this._fetch('/rest/v1/profiles?order=email.asc&select=id,email,full_name,role,active'),
         this._fetch('/rest/v1/audit_logs?order=created_at.desc&limit=300&select=*')
@@ -154,6 +156,8 @@ export class SupabaseAdapter {
       employees: employees || [],
       punches: punches || [],
       absences: absences || [],
+      intensificationTypes: intensificationTypes || [],
+      intensifications: intensifications || [],
       kiosks: kiosks || [],
       profiles: profiles || [],
       auditLogs: auditLogs || []
@@ -280,6 +284,78 @@ export class SupabaseAdapter {
   async deleteAbsence(id, actor) {
     await this._fetch(`/rest/v1/absences?id=eq.${id}`, { method: 'DELETE' });
     await this._audit(actor, 'DELETE_ABSENCE', 'absence', id, null, null);
+    return { ok: true };
+  }
+
+  async kioskSubmitIntensification(payload) {
+    const res = await this.rpc('kiosk_submit_intensification', {
+      p_device_token: payload.device_token,
+      p_client_event_id: payload.client_event_id,
+      p_qr_token: payload.qr_token,
+      p_type_id: payload.type_id,
+      p_replaced_employee_id: payload.replaced_employee_id || null,
+      p_note: payload.note || '',
+      p_punched_at: payload.punched_at || new Date().toISOString()
+    });
+    if (!res?.ok) throw new Error(res?.error || 'Errore invio intensificazione.');
+    return res;
+  }
+
+  async saveIntensificationType(typeData, actor) {
+    if (typeData.id) {
+      await this._fetch(`/rest/v1/intensification_types?id=eq.${typeData.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(typeData)
+      });
+    } else {
+      await this._fetch('/rest/v1/intensification_types', {
+        method: 'POST',
+        body: JSON.stringify(typeData)
+      });
+    }
+    await this._audit(actor, 'INTENSIFICATION_TYPE_SAVED', 'intensification_type', typeData.name, null, typeData);
+    return { ok: true };
+  }
+
+  async saveIntensification({ employee_id, type_id, replaced_employee_id, start_date, end_date, note }, actor) {
+    const types = await this._fetch(`/rest/v1/intensification_types?id=eq.${type_id}&select=*`);
+    const type = types?.[0];
+    if (!type) throw new Error('Tipologia intensificazione non trovata.');
+    const status = actor?.role === 'DSGA' ? 'APPROVED' : 'PENDING';
+    const start = new Date(`${start_date}T12:00:00`);
+    const end = new Date(`${(end_date || start_date)}T12:00:00`);
+    const cur = new Date(start);
+    while (cur <= end) {
+      const payload = {
+        client_event_id: crypto.randomUUID(),
+        employee_id,
+        type_id,
+        replaced_employee_id: replaced_employee_id || null,
+        work_date: toLocalDateStr(cur),
+        minutes: type.minutes,
+        note: note || '',
+        approval_status: status,
+        created_by: actor?.id || null
+      };
+      await this._fetch('/rest/v1/intensifications', { method: 'POST', body: JSON.stringify(payload) });
+      await this._audit(actor, 'INTENSIFICATION_ADDED', 'intensification', payload.client_event_id, null, { ...payload, type_name: type.name });
+      cur.setDate(cur.getDate() + 1);
+    }
+    return { ok: true };
+  }
+
+  async setIntensificationApproval(id, status, actor) {
+    await this._fetch(`/rest/v1/intensifications?id=eq.${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ approval_status: status, approved_by: actor.id, approved_at: new Date().toISOString() })
+    });
+    await this._audit(actor, `INTENSIFICATION_${status}`, 'intensification', id, null, { approval_status: status });
+    return { ok: true };
+  }
+
+  async deleteIntensification(id, actor) {
+    await this._fetch(`/rest/v1/intensifications?id=eq.${id}`, { method: 'DELETE' });
+    await this._audit(actor, 'INTENSIFICATION_DELETED', 'intensification', id, null, null);
     return { ok: true };
   }
 

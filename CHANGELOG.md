@@ -2,6 +2,15 @@
 
 Tutte le modifiche rilevanti a **ATALog** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
+## [v1.5.0] - 2026-11-29
+
+### Added
+- **Modulo Intensificazioni (Piano delle Attività DSGA):**
+  - Catalogo configurabile dalla DSGA (`intensification_types` in `supabase/schema.sql`, `js/storage.js`, Impostazioni DSGA) con nome mansione, minuti riconosciuti, flag collega sostituito obbligatorio e stato attivo, prepopolato con `Pulizia Palestra` (+30m) e `Sostituzione Collega Assente` (+30m, con obbligo collega).
+  - Registrazione da **Quadro Presenze** (`+ Intensificazione`, anche su intervallo di date, con selezione collega obbligatoria escluso il dipendente stesso) e da schermata di uscita **Kiosk** (`Intensificazione` tra le card secondarie grigie).
+  - Workflow di approvazione DSGA (`Da validare` se da Kiosk/Segreteria, `Approvato` se da DSGA) con Audit Log parlante.
+  - Integrazione nel motore orario (`js/time-engine.js`), nei Riepiloghi & Totali, nella Scheda Individuale e negli export A4/CSV (`js/export.js`).
+
 ## [v1.4.2] - 2026-11-29
 
 ### Changed

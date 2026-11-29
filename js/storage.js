@@ -10,7 +10,7 @@ import { toLocalDateStr, formatDateIT } from './config.js';
 const DEMO_DB_NAME = 'atalog_demo_db';
 const DEMO_DB_VERSION = 1;
 const STORE_STATE = 'state';
-const SEED_VERSION = 3;
+const SEED_VERSION = 4;
 
 function uuid() {
   if (crypto.randomUUID) return crypto.randomUUID();
@@ -458,6 +458,36 @@ function createInitialSeed() {
     ],
     punches: [...septemberPunches, ...todayPunches],
     absences,
+    intensification_types: [
+      { id: 'int-type-palestra', name: 'Pulizia Palestra', minutes: 30, requires_colleague: false, active: true },
+      { id: 'int-type-sost', name: 'Sostituzione Collega Assente', minutes: 30, requires_colleague: true, active: true }
+    ],
+    intensifications: [
+      {
+        id: uuid(),
+        client_event_id: uuid(),
+        employee_id: 'emp-debartolo',
+        type_id: 'int-type-sost',
+        replaced_employee_id: 'emp-fittipaldi',
+        work_date: '2026-09-10',
+        minutes: 30,
+        note: 'Copertura reparto durante malattia',
+        approval_status: 'APPROVED',
+        created_at: '2026-09-10T14:05:00Z'
+      },
+      {
+        id: uuid(),
+        client_event_id: uuid(),
+        employee_id: 'emp-grosso',
+        type_id: 'int-type-palestra',
+        replaced_employee_id: null,
+        work_date: today,
+        minutes: 30,
+        note: 'Pulizia straordinaria palestra dopo attività',
+        approval_status: 'PENDING',
+        created_at: new Date().toISOString()
+      }
+    ],
     audit_logs: [
       {
         id: uuid(),
@@ -596,6 +626,8 @@ export class LocalDemoAdapter {
       employees: db.employees,
       punches: db.punches,
       absences: db.absences,
+      intensificationTypes: db.intensification_types || [],
+      intensifications: db.intensifications || [],
       kiosks: db.kiosk_devices.map(({ pin, ...rest }) => rest),
       profiles: db.profiles.map(({ demo_pwd, ...rest }) => rest),
       auditLogs: db.audit_logs.slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
@@ -629,7 +661,11 @@ export class LocalDemoAdapter {
       kiosk_plesso: { id: kiosk.plesso_id, name: plesso?.name || 'Plesso' },
       last_direction_today: todayPunches[0]?.direction || null,
       last_reason_today: todayPunches[0]?.reason || null,
-      autoconfirm_seconds: db.institute_settings.kiosk_autoconfirm_seconds ?? 60
+      autoconfirm_seconds: db.institute_settings.kiosk_autoconfirm_seconds ?? 60,
+      intensification_types: (db.intensification_types || []).filter((t) => t.active !== false),
+      colleagues: db.employees
+        .filter((c) => c.active !== false && c.id !== emp.id)
+        .map((c) => ({ id: c.id, first_name: c.first_name, last_name: c.last_name }))
     };
   }
 
@@ -795,6 +831,125 @@ export class LocalDemoAdapter {
       const before = db.absences[idx];
       db.absences.splice(idx, 1);
       this._pushAudit(db, actor, 'DELETE_ABSENCE', 'absence', id, before, null);
+      await this._save(db);
+    }
+    return { ok: true };
+  }
+
+  async kioskSubmitIntensification(payload) {
+    const db = await this._load();
+    const kiosk = db.kiosk_devices.find((k) => k.device_token === payload.device_token && k.active);
+    if (!kiosk) throw new Error('Dispositivo Kiosk non autorizzato.');
+    const emp = db.employees.find((e) => e.qr_token === payload.qr_token && e.active !== false);
+    if (!emp) throw new Error('Badge QR non valido o revocato.');
+    const type = (db.intensification_types || []).find((t) => t.id === payload.type_id && t.active !== false);
+    if (!type) throw new Error('Tipologia intensificazione non valida.');
+    if (type.requires_colleague && (!payload.replaced_employee_id || payload.replaced_employee_id === emp.id)) {
+      throw new Error('Seleziona il collega sostituito.');
+    }
+    if (!db.intensifications) db.intensifications = [];
+    if (db.intensifications.some((i) => i.client_event_id === payload.client_event_id)) {
+      return { ok: true, duplicate: true };
+    }
+    const punchedAt = payload.punched_at || new Date().toISOString();
+    const created = {
+      id: uuid(),
+      client_event_id: payload.client_event_id,
+      employee_id: emp.id,
+      type_id: type.id,
+      replaced_employee_id: payload.replaced_employee_id || null,
+      work_date: toLocalDateStr(punchedAt),
+      minutes: type.minutes,
+      note: payload.note || '',
+      approval_status: 'PENDING',
+      created_at: new Date().toISOString()
+    };
+    db.intensifications.push(created);
+    await this._save(db);
+    return { ok: true, id: created.id };
+  }
+
+  async saveIntensificationType(typeData, actor) {
+    const db = await this._load();
+    if (!db.intensification_types) db.intensification_types = [];
+    if (typeData.id) {
+      const idx = db.intensification_types.findIndex((t) => t.id === typeData.id);
+      if (idx === -1) throw new Error('Tipologia non trovata.');
+      const before = { ...db.intensification_types[idx] };
+      db.intensification_types[idx] = { ...before, ...typeData };
+      this._pushAudit(db, actor, 'INTENSIFICATION_TYPE_SAVED', 'intensification_type', typeData.id, before, db.intensification_types[idx]);
+    } else {
+      const created = { id: uuid(), ...typeData, active: typeData.active !== false };
+      db.intensification_types.push(created);
+      this._pushAudit(db, actor, 'INTENSIFICATION_TYPE_SAVED', 'intensification_type', created.id, null, created);
+    }
+    await this._save(db);
+    return { ok: true };
+  }
+
+  async saveIntensification({ employee_id, type_id, replaced_employee_id, start_date, end_date, note }, actor) {
+    const db = await this._load();
+    if (!db.intensifications) db.intensifications = [];
+    const type = (db.intensification_types || []).find((t) => t.id === type_id);
+    if (!type) throw new Error('Tipologia intensificazione non valida.');
+    if (type.requires_colleague && (!replaced_employee_id || replaced_employee_id === employee_id)) {
+      throw new Error('Seleziona il collega sostituito.');
+    }
+
+    const start = new Date(`${start_date}T12:00:00`);
+    const end = new Date(`${(end_date || start_date)}T12:00:00`);
+    const status = actor?.role === 'DSGA' || actor?.role === 'SUPERADMIN' ? 'APPROVED' : 'PENDING';
+    let cur = new Date(start);
+    while (cur <= end) {
+      const workDate = toLocalDateStr(cur);
+      const created = {
+        id: uuid(),
+        client_event_id: uuid(),
+        employee_id,
+        type_id,
+        replaced_employee_id: replaced_employee_id || null,
+        work_date: workDate,
+        minutes: type.minutes,
+        note: note || '',
+        approval_status: status,
+        created_by: actor?.id || null,
+        created_at: new Date().toISOString()
+      };
+      db.intensifications.push(created);
+      this._pushAudit(db, actor, 'INTENSIFICATION_ADDED', 'intensification', created.id, null, {
+        ...created,
+        type_name: type.name
+      });
+      cur.setDate(cur.getDate() + 1);
+    }
+    await this._save(db);
+    return { ok: true };
+  }
+
+  async setIntensificationApproval(id, status, actor) {
+    const db = await this._load();
+    const item = (db.intensifications || []).find((x) => x.id === id);
+    if (!item) throw new Error('Intensificazione non trovata.');
+    const before = { approval_status: item.approval_status };
+    item.approval_status = status;
+    item.approved_by = actor?.id || null;
+    item.approved_at = new Date().toISOString();
+    const type = (db.intensification_types || []).find((t) => t.id === item.type_id);
+    this._pushAudit(db, actor, `INTENSIFICATION_${status}`, 'intensification', id, before, {
+      ...item,
+      type_name: type?.name || ''
+    });
+    await this._save(db);
+    return { ok: true };
+  }
+
+  async deleteIntensification(id, actor) {
+    const db = await this._load();
+    const idx = (db.intensifications || []).findIndex((x) => x.id === id);
+    if (idx !== -1) {
+      const before = db.intensifications[idx];
+      db.intensifications.splice(idx, 1);
+      this._pushAudit(db, actor, 'INTENSIFICATION_DELETED', 'intensification', id, before, null);
       await this._save(db);
     }
     return { ok: true };

@@ -246,7 +246,8 @@ export class KioskView {
       plusClock: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>',
       coffee: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/></svg>',
       building: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2" ry="2"/><line x1="9" y1="6" x2="9.01" y2="6"/><line x1="15" y1="6" x2="15.01" y2="6"/><line x1="9" y1="10" x2="9.01" y2="10"/><line x1="15" y1="10" x2="15.01" y2="10"/><line x1="9" y1="14" x2="9.01" y2="14"/><line x1="15" y1="14" x2="15.01" y2="14"/></svg>',
-      shift: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>'
+      shift: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
+      star: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
     };
 
     const mainBtnClass = isInside ? 'btn-kiosk-main-out' : 'btn-kiosk-main-in';
@@ -272,7 +273,8 @@ export class KioskView {
           { dir: 'OUT', reason: 'EARLY_OUT', cls: 'kiosk-var-amber', icon: ICONS.clock, label: 'Uscita Anticipata / Permesso' },
           { dir: 'OUT', reason: 'OVERTIME', cls: 'kiosk-var-slate', icon: ICONS.plusClock, label: 'Prolungamento / Straordinario' },
           { dir: 'BREAK_OUT', reason: 'BREAK', cls: 'kiosk-var-slate', icon: ICONS.coffee, label: 'Uscita Pausa' },
-          { dir: 'OUT', reason: 'EXTERNAL_SERVICE', cls: 'kiosk-var-slate', icon: ICONS.building, label: 'Servizio Esterno / Altro Plesso' }
+          { dir: 'OUT', reason: 'EXTERNAL_SERVICE', cls: 'kiosk-var-slate', icon: ICONS.building, label: 'Servizio Esterno / Altro Plesso' },
+          { dir: 'OUT', reason: 'INTENSIFICATION', cls: 'kiosk-var-slate', icon: ICONS.star, label: 'Intensificazione' }
         ]
       : [
           { dir: 'IN', reason: 'LATE_IN', cls: 'kiosk-var-amber', icon: ICONS.clock, label: 'Ingresso Posticipato' },
@@ -369,6 +371,10 @@ export class KioskView {
         stopCountdown();
         document.querySelectorAll('.kiosk-var-btn').forEach((el) => el.classList.remove('selected'));
         btn.classList.add('selected');
+        if (btn.dataset.reason === 'INTENSIFICATION') {
+          this._openKioskIntensificationModal();
+          return;
+        }
         this.selectedDirection = btn.dataset.dir;
         this.selectedReason = btn.dataset.reason;
         this._submitPunch();
@@ -392,6 +398,92 @@ export class KioskView {
         }
       }, 100);
     }
+  }
+
+  _openKioskIntensificationModal() {
+    const types = this.currentLookup?.intensification_types || [];
+    const colleagues = this.currentLookup?.colleagues || [];
+    if (types.length === 0) {
+      this._showFeedback('error', 'Nessuna tipologia di intensificazione attiva nel catalogo DSGA.');
+      return;
+    }
+
+    const typeOpts = types
+      .map((t) => `<option value="${t.id}" data-req="${t.requires_colleague ? '1' : '0'}">${t.name} (+${t.minutes} min)</option>`)
+      .join('');
+    const colOpts = colleagues
+      .map((c) => `<option value="${c.id}">${c.last_name} ${c.first_name}</option>`)
+      .join('');
+
+    this.onOpenModal(
+      'Registra Intensificazione + Uscita',
+      `<form id="kiosk-int-form">
+        <div class="form-group">
+          <label for="ki-type">Mansione svolta (Piano DSGA)</label>
+          <select id="ki-type">${typeOpts}</select>
+        </div>
+        <div class="form-group ${types[0].requires_colleague ? '' : 'hidden'}" id="ki-col-wrap">
+          <label for="ki-colleague">Collega sostituito (obbligatorio)</label>
+          <select id="ki-colleague"><option value="">-- Seleziona collega --</option>${colOpts}</select>
+        </div>
+        <div class="form-group">
+          <label for="ki-note">Nota (opzionale)</label>
+          <input type="text" id="ki-note" placeholder="Dettaglio attività...">
+        </div>
+        <div id="ki-err"></div>
+        <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">Conferma Uscita e Intensificazione</button>
+      </form>`,
+      () => {
+        const typeSel = document.getElementById('ki-type');
+        const colWrap = document.getElementById('ki-col-wrap');
+        const colSel = document.getElementById('ki-colleague');
+        const syncReq = () => {
+          const req = typeSel.selectedOptions[0]?.dataset?.req === '1';
+          colWrap.classList.toggle('hidden', !req);
+          colSel.required = req;
+        };
+        typeSel.addEventListener('change', syncReq);
+        syncReq();
+
+        document.getElementById('kiosk-int-form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const req = typeSel.selectedOptions[0]?.dataset?.req === '1';
+          if (req && !colSel.value) {
+            document.getElementById('ki-err').innerHTML = '<div class="error-box">Seleziona il collega sostituito.</div>';
+            return;
+          }
+          const nowIso = new Date().toISOString();
+          const noteVal = document.getElementById('ki-note').value.trim();
+          const empName = `${this.currentLookup.employee.last_name} ${this.currentLookup.employee.first_name}`;
+          try {
+            await this.repo.adapter.kioskSubmitPunch({
+              device_token: this.kioskCreds.device_token,
+              client_event_id: crypto.randomUUID(),
+              qr_token: this.currentLookup.qr_token,
+              direction: 'OUT',
+              reason: 'STANDARD',
+              note: noteVal,
+              punched_at: nowIso
+            });
+            await this.repo.adapter.kioskSubmitIntensification({
+              device_token: this.kioskCreds.device_token,
+              client_event_id: crypto.randomUUID(),
+              qr_token: this.currentLookup.qr_token,
+              type_id: typeSel.value,
+              replaced_employee_id: req ? colSel.value : null,
+              note: noteVal,
+              punched_at: nowIso
+            });
+            this.closeModal();
+            playTone('success');
+            this.renderScanScreen();
+            this._showFeedback('success', `Uscita e Intensificazione registrate per ${empName} (in attesa validazione DSGA).`);
+          } catch (err) {
+            document.getElementById('ki-err').innerHTML = `<div class="error-box">${err.message}</div>`;
+          }
+        });
+      }
+    );
   }
 
   async _submitPunch() {

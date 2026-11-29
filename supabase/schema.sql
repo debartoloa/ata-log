@@ -126,7 +126,43 @@ CREATE TABLE IF NOT EXISTS public.absences (
   CHECK (end_date >= start_date)
 );
 
--- 9. AUDIT LOG
+-- 9. CATALOGO INTENSIFICAZIONI & REGISTRAZIONI
+CREATE TABLE IF NOT EXISTS public.intensification_types (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  minutes integer NOT NULL CHECK (minutes > 0 AND minutes <= 480),
+  requires_colleague boolean NOT NULL DEFAULT false,
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+INSERT INTO public.intensification_types (name, minutes, requires_colleague, active)
+SELECT 'Pulizia Palestra', 30, false, true
+WHERE NOT EXISTS (SELECT 1 FROM public.intensification_types WHERE name = 'Pulizia Palestra');
+
+INSERT INTO public.intensification_types (name, minutes, requires_colleague, active)
+SELECT 'Sostituzione Collega Assente', 30, true, true
+WHERE NOT EXISTS (SELECT 1 FROM public.intensification_types WHERE name = 'Sostituzione Collega Assente');
+
+CREATE TABLE IF NOT EXISTS public.intensifications (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  client_event_id uuid UNIQUE,
+  employee_id uuid NOT NULL REFERENCES public.employees(id) ON DELETE CASCADE,
+  type_id uuid NOT NULL REFERENCES public.intensification_types(id) ON DELETE RESTRICT,
+  replaced_employee_id uuid REFERENCES public.employees(id) ON DELETE SET NULL,
+  work_date date NOT NULL,
+  minutes integer NOT NULL CHECK (minutes > 0),
+  note text DEFAULT '',
+  approval_status text NOT NULL DEFAULT 'PENDING' CHECK (approval_status IN ('APPROVED', 'PENDING', 'REJECTED')),
+  approved_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  approved_at timestamptz,
+  created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_intensifications_emp_date ON public.intensifications(employee_id, work_date);
+
+-- 10. AUDIT LOG
 CREATE TABLE IF NOT EXISTS public.audit_logs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   actor_id uuid,
@@ -177,6 +213,8 @@ ALTER TABLE public.employees ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.kiosk_devices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.punches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.absences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.intensification_types ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.intensifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tech_vault ENABLE ROW LEVEL SECURITY;
 
@@ -201,6 +239,11 @@ CREATE POLICY "dsga_write_kiosks" ON public.kiosk_devices FOR ALL USING (public.
 CREATE POLICY "admin_all_punches" ON public.punches FOR ALL USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA')) WITH CHECK (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
 
 CREATE POLICY "admin_all_absences" ON public.absences FOR ALL USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA')) WITH CHECK (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
+
+CREATE POLICY "admin_read_int_types" ON public.intensification_types FOR SELECT USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
+CREATE POLICY "dsga_write_int_types" ON public.intensification_types FOR ALL USING (public.current_user_role() = 'DSGA') WITH CHECK (public.current_user_role() = 'DSGA');
+
+CREATE POLICY "admin_all_intensifications" ON public.intensifications FOR ALL USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA')) WITH CHECK (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
 
 CREATE POLICY "admin_read_audit" ON public.audit_logs FOR SELECT USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
 CREATE POLICY "admin_insert_audit" ON public.audit_logs FOR INSERT WITH CHECK (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
@@ -259,7 +302,24 @@ BEGIN
     ),
     'kiosk_plesso', jsonb_build_object('id', v_device.plesso_id, 'name', COALESCE(v_plesso_name, '')),
     'last_direction_today', v_last_dir,
-    'last_reason_today', v_last_reason
+    'last_reason_today', v_last_reason,
+    'intensification_types', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', t.id,
+        'name', t.name,
+        'minutes', t.minutes,
+        'requires_colleague', t.requires_colleague
+      ) ORDER BY t.name)
+      FROM public.intensification_types t WHERE t.active = true
+    ), '[]'::jsonb),
+    'colleagues', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', c.id,
+        'first_name', c.first_name,
+        'last_name', c.last_name
+      ) ORDER BY c.last_name, c.first_name)
+      FROM public.employees c WHERE c.active = true AND c.id <> v_emp.id
+    ), '[]'::jsonb)
   );
 END;
 $$;
@@ -486,8 +546,63 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.kiosk_submit_intensification(
+  p_device_token text,
+  p_client_event_id uuid,
+  p_qr_token text,
+  p_type_id uuid,
+  p_replaced_employee_id uuid DEFAULT NULL,
+  p_note text DEFAULT '',
+  p_punched_at timestamptz DEFAULT now()
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_device public.kiosk_devices%ROWTYPE;
+  v_emp public.employees%ROWTYPE;
+  v_type public.intensification_types%ROWTYPE;
+  v_int_id uuid;
+BEGIN
+  SELECT * INTO v_device FROM public.kiosk_devices
+  WHERE device_token_hash = encode(digest(p_device_token, 'sha256'), 'hex') AND active = true;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Dispositivo Kiosk non autorizzato');
+  END IF;
+
+  SELECT * INTO v_emp FROM public.employees WHERE qr_token = p_qr_token AND active = true;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Badge QR non valido o revocato');
+  END IF;
+
+  SELECT * INTO v_type FROM public.intensification_types WHERE id = p_type_id AND active = true;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Tipologia di intensificazione non valida o disattivata');
+  END IF;
+
+  IF v_type.requires_colleague AND (p_replaced_employee_id IS NULL OR p_replaced_employee_id = v_emp.id) THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Seleziona il collega sostituito.');
+  END IF;
+
+  INSERT INTO public.intensifications (
+    client_event_id, employee_id, type_id, replaced_employee_id,
+    work_date, minutes, note, approval_status
+  ) VALUES (
+    p_client_event_id, v_emp.id, v_type.id, p_replaced_employee_id,
+    (p_punched_at AT TIME ZONE 'Europe/Rome')::date, v_type.minutes, COALESCE(p_note, ''), 'PENDING'
+  )
+  ON CONFLICT (client_event_id) DO NOTHING
+  RETURNING id INTO v_int_id;
+
+  RETURN jsonb_build_object('ok', true, 'intensification_id', v_int_id, 'duplicate', v_int_id IS NULL);
+END;
+$$;
+
 GRANT EXECUTE ON FUNCTION public.kiosk_lookup_badge(text, text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.kiosk_submit_punch(text, uuid, text, text, text, text, timestamptz) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.kiosk_submit_intensification(text, uuid, text, uuid, uuid, text, timestamptz) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.kiosk_verify_pin(text, text) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.tech_vault_status() TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.tech_vault_init(text, text, integer) TO anon, authenticated;

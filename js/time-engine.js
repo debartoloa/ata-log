@@ -144,12 +144,23 @@ export function calculateDailySummary(
   absences = [],
   settings = {},
   schedulePeriods = [],
-  todayStr = dateStr
+  todayStr = dateStr,
+  intensifications = []
 ) {
   const tolerance = Number(settings.tolerance_minutes ?? 5);
   const breakThreshold = Number(settings.break_threshold_minutes ?? 360);
   const breakDuration = Number(settings.break_duration_minutes ?? 30);
   const breakMode = settings.break_mode || 'auto_deduct';
+
+  const dayIntensifications = (intensifications || []).filter(
+    (i) => i.employee_id === employee.id && i.work_date === dateStr
+  );
+  const intensificationApprovedMinutes = dayIntensifications
+    .filter((i) => i.approval_status === 'APPROVED')
+    .reduce((acc, i) => acc + (Number(i.minutes) || 0), 0);
+  const intensificationPendingMinutes = dayIntensifications
+    .filter((i) => i.approval_status === 'PENDING')
+    .reduce((acc, i) => acc + (Number(i.minutes) || 0), 0);
 
   const { expectedMinutes, isWorkDay, absence, outOfContract } = getExpectedDailyMinutes(
     employee,
@@ -325,16 +336,20 @@ export function calculateDailySummary(
     expectedMinutes,
     workedMinutes,
     breakDeductedMinutes,
-    balanceMinutes,
+    balanceMinutes: isIncomplete ? 0 : balanceMinutes + intensificationApprovedMinutes,
     overtimeMinutes,
     overtimeApprovedMinutes,
     overtimePendingMinutes,
+    intensificationMinutes: intensificationApprovedMinutes,
+    intensificationApprovedMinutes,
+    intensificationPendingMinutes,
+    intensifications: dayIntensifications,
     deficitMinutes,
     punches: dayPunches,
     firstIn,
     lastOut,
     tags,
-    hasPendingApproval
+    hasPendingApproval: hasPendingApproval || intensificationPendingMinutes > 0
   };
 }
 
@@ -350,7 +365,8 @@ export function calculatePeriodAggregates(
   mode = 'month',
   dateStr,
   plessoId = 'ALL',
-  todayStr = dateStr
+  todayStr = dateStr,
+  intensifications = []
 ) {
   const range = getPeriodRange(mode, dateStr);
   // Per non contare giorni futuri come assenze, tronchiamo l'aggregazione a todayStr se il periodo include il futuro
@@ -368,6 +384,8 @@ export function calculatePeriodAggregates(
     let overtimeMinutes = 0;
     let overtimeApprovedMinutes = 0;
     let overtimePendingMinutes = 0;
+    let intensificationMinutes = 0;
+    let intensificationPendingMinutes = 0;
     let deficitMinutes = 0;
     let presentDays = 0;
     let justifiedAbsenceDays = 0;
@@ -382,7 +400,8 @@ export function calculatePeriodAggregates(
         absences,
         settings,
         schedulePeriods,
-        todayStr
+        todayStr,
+        intensifications
       );
       expectedMinutes += summary.expectedMinutes;
       workedMinutes += summary.workedMinutes;
@@ -390,6 +409,8 @@ export function calculatePeriodAggregates(
       overtimeMinutes += summary.overtimeMinutes;
       overtimeApprovedMinutes += summary.overtimeApprovedMinutes;
       overtimePendingMinutes += summary.overtimePendingMinutes;
+      intensificationMinutes += summary.intensificationApprovedMinutes || 0;
+      intensificationPendingMinutes += summary.intensificationPendingMinutes || 0;
       deficitMinutes += summary.deficitMinutes;
 
       if (summary.status === 'PRESENT' || summary.status === 'COMPLETED' || summary.status === 'ANOMALY_MISSING_OUT') {
@@ -413,6 +434,8 @@ export function calculatePeriodAggregates(
       overtimeMinutes,
       overtimeApprovedMinutes,
       overtimePendingMinutes,
+      intensificationMinutes,
+      intensificationPendingMinutes,
       deficitMinutes,
       presentDays,
       justifiedAbsenceDays,
