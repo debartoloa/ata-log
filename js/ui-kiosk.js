@@ -231,14 +231,55 @@ export class KioskView {
 
   _renderConfirmScreen() {
     if (this.scanner) this.scanner.stopCamera();
-    const { employee, last_direction_today, autoconfirm_seconds } = this.currentLookup;
+    const { employee, last_direction_today, last_reason_today, autoconfirm_seconds } = this.currentLookup;
     const isInside = last_direction_today === 'IN' || last_direction_today === 'BREAK_IN';
-    this.selectedDirection = isInside ? 'OUT' : 'IN';
-    this.selectedReason = 'STANDARD';
+    const isOnBreak = last_direction_today === 'BREAK_OUT';
+    const isOnExternalService = last_direction_today === 'OUT' && last_reason_today === 'EXTERNAL_SERVICE';
 
-    const mainBtnClass = this.selectedDirection === 'IN' ? 'btn-green' : 'btn-red';
-    const mainBtnLabel = this.selectedDirection === 'IN' ? 'CONFERMA INGRESSO' : 'CONFERMA USCITA';
-    const statusText = isInside ? 'Attualmente IN SERVIZIO' : 'Attualmente FUORI SERVIZIO';
+    this.selectedDirection = isInside ? 'OUT' : isOnBreak ? 'BREAK_IN' : 'IN';
+    this.selectedReason = isOnBreak ? 'BREAK' : isOnExternalService ? 'EXTERNAL_SERVICE' : 'STANDARD';
+
+    const mainBtnClass = isInside ? 'btn-red' : 'btn-green';
+    const mainBtnLabel = isInside
+      ? 'CONFERMA USCITA'
+      : isOnBreak
+        ? 'RIENTRO DA PAUSA'
+        : isOnExternalService
+          ? 'RIENTRO DA SERVIZIO ESTERNO'
+          : 'CONFERMA INGRESSO';
+
+    const statusText = isInside
+      ? 'Attualmente IN SERVIZIO'
+      : isOnBreak
+        ? 'Attualmente IN PAUSA'
+        : isOnExternalService
+          ? 'Attualmente IN SERVIZIO ESTERNO'
+          : 'Attualmente FUORI SERVIZIO';
+
+    const variationButtons = isInside
+      ? [
+          { dir: 'OUT', reason: 'EARLY_OUT', cls: 'btn-amber', label: 'Uscita Anticipata / Permesso' },
+          { dir: 'OUT', reason: 'OVERTIME', cls: 'btn-blue', label: 'Prolungamento / Straordinario' },
+          { dir: 'BREAK_OUT', reason: 'BREAK', cls: 'btn-light', label: 'Uscita Pausa' },
+          { dir: 'OUT', reason: 'EXTERNAL_SERVICE', cls: 'btn-blue', label: 'Servizio Esterno / Altro Plesso' }
+        ]
+      : [
+          { dir: 'IN', reason: 'LATE_IN', cls: 'btn-amber', label: 'Ingresso Posticipato' },
+          { dir: 'IN', reason: 'SLIPPED', cls: 'btn-amber', label: 'Orario Scivolato' },
+          ...(isOnBreak
+            ? [{ dir: 'BREAK_IN', reason: 'BREAK', cls: 'btn-light', label: 'Rientro da Pausa' }]
+            : []),
+          ...(isOnExternalService
+            ? [{ dir: 'IN', reason: 'EXTERNAL_SERVICE', cls: 'btn-blue', label: 'Rientro da Servizio Esterno' }]
+            : [])
+        ];
+
+    const variationsHtml = variationButtons
+      .map(
+        (b) =>
+          `<button type="button" class="btn ${b.cls} btn-lg kiosk-var-btn" data-dir="${b.dir}" data-reason="${b.reason}">${b.label}</button>`
+      )
+      .join('');
 
     this.rootEl.innerHTML = `
       <header class="app-header">
@@ -272,12 +313,7 @@ export class KioskView {
 
           <h3 style="margin:18px 0 8px;font-size:14px;color:var(--text-muted);text-transform:uppercase;">Oppure seleziona una variazione / causale</h3>
           <div class="kiosk-actions-grid">
-            <button type="button" class="btn btn-amber btn-lg kiosk-var-btn" data-dir="${this.selectedDirection}" data-reason="SLIPPED">Orario Scivolato</button>
-            <button type="button" class="btn btn-blue btn-lg kiosk-var-btn" data-dir="OUT" data-reason="OVERTIME">Prolungamento / Straordinario</button>
-            <button type="button" class="btn btn-amber btn-lg kiosk-var-btn" data-dir="IN" data-reason="LATE_IN">Ingresso Posticipato</button>
-            <button type="button" class="btn btn-amber btn-lg kiosk-var-btn" data-dir="OUT" data-reason="EARLY_OUT">Uscita Anticipata / Permesso</button>
-            <button type="button" class="btn btn-light btn-lg kiosk-var-btn" data-dir="${last_direction_today === 'BREAK_OUT' ? 'BREAK_IN' : 'BREAK_OUT'}" data-reason="BREAK">${last_direction_today === 'BREAK_OUT' ? 'Rientro Pausa' : 'Uscita Pausa'}</button>
-            <button type="button" class="btn btn-blue btn-lg kiosk-var-btn" data-dir="${this.selectedDirection}" data-reason="EXTERNAL_SERVICE">Servizio Esterno / Altro Plesso</button>
+            ${variationsHtml}
           </div>
 
           <div class="form-group" style="margin-top:16px;">

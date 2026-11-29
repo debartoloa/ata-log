@@ -217,6 +217,7 @@ DECLARE
   v_device public.kiosk_devices%ROWTYPE;
   v_emp public.employees%ROWTYPE;
   v_last_dir text;
+  v_last_reason text;
   v_plesso_name text;
 BEGIN
   SELECT * INTO v_device FROM public.kiosk_devices
@@ -242,7 +243,7 @@ BEGIN
 
   SELECT name INTO v_plesso_name FROM public.plessi WHERE id = v_device.plesso_id;
 
-  SELECT direction INTO v_last_dir
+  SELECT direction, reason INTO v_last_dir, v_last_reason
   FROM public.punches
   WHERE employee_id = v_emp.id AND work_date = CURRENT_DATE
   ORDER BY punched_at DESC LIMIT 1;
@@ -256,7 +257,8 @@ BEGIN
       'qualification', v_emp.qualification
     ),
     'kiosk_plesso', jsonb_build_object('id', v_device.plesso_id, 'name', COALESCE(v_plesso_name, '')),
-    'last_direction_today', v_last_dir
+    'last_direction_today', v_last_dir,
+    'last_reason_today', v_last_reason
   );
 END;
 $$;
@@ -278,6 +280,10 @@ AS $$
 DECLARE
   v_device public.kiosk_devices%ROWTYPE;
   v_emp public.employees%ROWTYPE;
+  v_last_dir text;
+  v_last_reason text;
+  v_is_inside boolean;
+  v_work_date date;
   v_status text;
   v_punch_id uuid;
 BEGIN
@@ -298,6 +304,42 @@ BEGIN
   END IF;
   IF v_emp.contract_end IS NOT NULL AND CURRENT_DATE > v_emp.contract_end THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Contratto scaduto il ' || to_char(v_emp.contract_end, 'DD/MM/YYYY'));
+  END IF;
+
+  v_work_date := (p_punched_at AT TIME ZONE 'Europe/Rome')::date;
+
+  SELECT direction, reason INTO v_last_dir, v_last_reason
+  FROM public.punches
+  WHERE employee_id = v_emp.id AND work_date = v_work_date
+  ORDER BY punched_at DESC LIMIT 1;
+
+  v_is_inside := v_last_dir IN ('IN', 'BREAK_IN');
+
+  IF v_is_inside THEN
+    IF p_direction NOT IN ('OUT', 'BREAK_OUT') THEN
+      RETURN jsonb_build_object('ok', false, 'error', 'Stato incoerente: il dipendente risulta già IN SERVIZIO.');
+    END IF;
+    IF p_direction = 'BREAK_OUT' AND p_reason <> 'BREAK' THEN
+      RETURN jsonb_build_object('ok', false, 'error', 'L''uscita in pausa richiede la causale BREAK.');
+    END IF;
+    IF p_direction = 'OUT' AND p_reason NOT IN ('STANDARD', 'EARLY_OUT', 'OVERTIME', 'EXTERNAL_SERVICE') THEN
+      RETURN jsonb_build_object('ok', false, 'error', 'Causale non valida per una timbratura di uscita.');
+    END IF;
+  ELSE
+    IF p_direction = 'BREAK_IN' THEN
+      IF v_last_dir IS DISTINCT FROM 'BREAK_OUT' OR p_reason <> 'BREAK' THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Rientro da pausa non valido: il dipendente non è in pausa.');
+      END IF;
+    ELSIF p_direction <> 'IN' THEN
+      RETURN jsonb_build_object('ok', false, 'error', 'Stato incoerente: il dipendente risulta FUORI SERVIZIO.');
+    ELSE
+      IF p_reason = 'EXTERNAL_SERVICE' AND (v_last_dir IS DISTINCT FROM 'OUT' OR v_last_reason IS DISTINCT FROM 'EXTERNAL_SERVICE') THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Rientro da servizio esterno non valido.');
+      END IF;
+      IF p_reason NOT IN ('STANDARD', 'LATE_IN', 'SLIPPED', 'EXTERNAL_SERVICE') THEN
+        RETURN jsonb_build_object('ok', false, 'error', 'Causale non valida per una timbratura di ingresso.');
+      END IF;
+    END IF;
   END IF;
 
   v_status := CASE WHEN p_reason IN ('LATE_IN', 'EARLY_OUT', 'SLIPPED', 'OVERTIME') THEN 'PENDING' ELSE 'APPROVED' END;

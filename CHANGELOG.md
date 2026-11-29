@@ -2,6 +2,14 @@
 
 Tutte le modifiche rilevanti a **ATALog** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
+## [v1.2.0] - 2026-11-29
+
+### Added
+- Macchina a stati Kiosk su UI (`js/ui-kiosk.js`), LocalDemoAdapter (`js/storage.js`) e Supabase RPC (`supabase/schema.sql`):
+  - **Fuori servizio:** mostra solo `CONFERMA INGRESSO`, `Ingresso Posticipato`, `Orario Scivolato`, più `Rientro da Pausa` / `Rientro da Servizio Esterno` solo se coerenti con l'ultima timbratura.
+  - **In servizio:** mostra solo `CONFERMA USCITA`, `Uscita Anticipata / Permesso`, `Prolungamento / Straordinario`, `Uscita Pausa` e `Servizio Esterno / Altro Plesso`.
+  - Blocco lato backend/store per qualsiasi timbratura con direzione o causale incoerente con lo stato attuale del dipendente.
+
 ## [v1.1.1] - 2026-11-29
 
 ### Changed

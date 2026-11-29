@@ -3,7 +3,7 @@
  */
 
 export const APP_NAME = 'ATALog';
-export const APP_VERSION = 'v1.1.1';
+export const APP_VERSION = 'v1.2.0';
 export const STORAGE_CONFIG_KEY = 'atalog_backend_config';
 export const KIOSK_CREDS_KEY = 'atalog_kiosk_device';
 export const SESSION_USER_KEY = 'atalog_session_user';

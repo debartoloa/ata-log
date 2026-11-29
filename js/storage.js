@@ -496,6 +496,47 @@ function validateEmployeeContract(emp, dateStr = toLocalDateStr()) {
   }
 }
 
+export function validateKioskStateTransition(lastPunch, direction, reason = 'STANDARD') {
+  const lastDir = lastPunch?.direction || null;
+  const lastReason = lastPunch?.reason || null;
+  const isInside = lastDir === 'IN' || lastDir === 'BREAK_IN';
+  const isOnBreak = lastDir === 'BREAK_OUT';
+  const isOnExternalService = lastDir === 'OUT' && lastReason === 'EXTERNAL_SERVICE';
+
+  if (isInside) {
+    if (!['OUT', 'BREAK_OUT'].includes(direction)) {
+      throw new Error('Stato incoerente: il dipendente risulta già IN SERVIZIO. Può effettuare solo un\'uscita o una pausa.');
+    }
+    if (direction === 'BREAK_OUT' && reason !== 'BREAK') {
+      throw new Error('L\'uscita in pausa richiede la causale Pausa.');
+    }
+    if (direction === 'OUT' && !['STANDARD', 'EARLY_OUT', 'OVERTIME', 'EXTERNAL_SERVICE'].includes(reason)) {
+      throw new Error('Causale non valida per una timbratura di uscita.');
+    }
+    return;
+  }
+
+  // Fuori servizio / in pausa / in servizio esterno
+  if (direction === 'BREAK_IN') {
+    if (!isOnBreak || reason !== 'BREAK') {
+      throw new Error('Rientro da pausa non valido: il dipendente non risulta in pausa.');
+    }
+    return;
+  }
+
+  if (direction !== 'IN') {
+    throw new Error('Stato incoerente: il dipendente risulta FUORI SERVIZIO. Può effettuare solo un ingresso.');
+  }
+
+  if (reason === 'EXTERNAL_SERVICE' && !isOnExternalService) {
+    throw new Error('Rientro da servizio esterno non valido: l\'uscita precedente non era per servizio esterno.');
+  }
+
+  if (!['STANDARD', 'LATE_IN', 'SLIPPED', 'EXTERNAL_SERVICE'].includes(reason)) {
+    throw new Error('Causale non valida per una timbratura di ingresso.');
+  }
+}
+
 export class LocalDemoAdapter {
   async _load() {
     const db = await openDemoDb();
@@ -586,6 +627,7 @@ export class LocalDemoAdapter {
       },
       kiosk_plesso: { id: kiosk.plesso_id, name: plesso?.name || 'Plesso' },
       last_direction_today: todayPunches[0]?.direction || null,
+      last_reason_today: todayPunches[0]?.reason || null,
       autoconfirm_seconds: db.institute_settings.kiosk_autoconfirm_seconds ?? 60
     };
   }
@@ -599,11 +641,17 @@ export class LocalDemoAdapter {
     if (!emp) throw new Error('Badge QR non valido o revocato.');
 
     const punchedAt = payload.punched_at || new Date().toISOString();
-    validateEmployeeContract(emp, toLocalDateStr(punchedAt));
+    const workDate = toLocalDateStr(punchedAt);
+    validateEmployeeContract(emp, workDate);
 
     if (db.punches.some((p) => p.client_event_id === payload.client_event_id)) {
       return { ok: true, duplicate: true };
     }
+
+    const lastPunchToday = db.punches
+      .filter((p) => p.employee_id === emp.id && p.work_date === workDate)
+      .sort((a, b) => new Date(b.punched_at) - new Date(a.punched_at))[0] || null;
+    validateKioskStateTransition(lastPunchToday, payload.direction, payload.reason || 'STANDARD');
 
     const needsApproval = ['LATE_IN', 'EARLY_OUT', 'SLIPPED', 'OVERTIME'].includes(payload.reason);
     const punch = {
