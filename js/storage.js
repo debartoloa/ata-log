@@ -1,7 +1,8 @@
 /**
  * ATALog — LocalDemoAdapter (IndexedDB)
  * Consente l'uso completo offline-ready / dimostrativo della PWA senza configurare Supabase.
- * Seed v2: IIS Mattei-Garibaldi-Alfano e L.S. Mormanno (4 plessi, 12 ATA, contratti TD/TI).
+ * Seed v3: IIS Mattei-Garibaldi-Alfano e L.S. Mormanno (4 plessi, 12 ATA, ruoli aggiornati,
+ *         orario tipico 08:00-14:00 6x600, dati vitali Settembre 2026 + Legge 104 + Malattia).
  */
 
 import { toLocalDateStr, formatDateIT } from './config.js';
@@ -9,7 +10,7 @@ import { toLocalDateStr, formatDateIT } from './config.js';
 const DEMO_DB_NAME = 'atalog_demo_db';
 const DEMO_DB_VERSION = 1;
 const STORE_STATE = 'state';
-const SEED_VERSION = 2;
+const SEED_VERSION = 3;
 
 function uuid() {
   if (crypto.randomUUID) return crypto.randomUUID();
@@ -37,16 +38,21 @@ function isoAtToday(hour, minute) {
   return d.toISOString();
 }
 
+function isoAtDate(dateStr, hour, minute) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(y, m - 1, d, hour, minute, 0, 0).toISOString();
+}
+
 function makeEmp({
   id,
   first_name,
   last_name,
   qualification = 'COLLABORATORE_SCOLASTICO',
   plesso_id,
-  regime_type = '5x712',
+  regime_type = '6x600',
   weekly_hours = 36,
-  daily_minutes = 432,
-  work_days = [1, 2, 3, 4, 5],
+  daily_minutes = 360,
+  work_days = [1, 2, 3, 4, 5, 6],
   default_shift = 'MATTINA',
   contract_type = 'TI',
   contract_start = null,
@@ -73,6 +79,132 @@ function makeEmp({
   };
 }
 
+function buildSeptemberSimulation(employees, absences) {
+  const punches = [];
+  const absenceSet = new Set();
+  for (const ab of absences) {
+    const cur = new Date(`${ab.start_date}T12:00:00`);
+    const end = new Date(`${ab.end_date}T12:00:00`);
+    while (cur <= end) {
+      absenceSet.add(`${ab.employee_id}:${toLocalDateStr(cur)}`);
+      cur.setDate(cur.getDate() + 1);
+    }
+  }
+
+  const kioskByPlesso = {
+    'plesso-mattei': 'kiosk-mattei',
+    'plesso-alfano': 'kiosk-alfano',
+    'plesso-garibaldi': 'kiosk-garibaldi',
+    'plesso-mormanno': 'kiosk-mormanno'
+  };
+
+  // Settembre 2026: dal 2026-09-01 al 2026-09-30 (Lunedì-Sabato)
+  for (let day = 1; day <= 30; day++) {
+    const dateStr = `2026-09-${String(day).padStart(2, '0')}`;
+    const dow = new Date(`${dateStr}T12:00:00`).getDay(); // 0=Dom
+    if (dow === 0) continue;
+
+    employees.forEach((emp, idx) => {
+      if (absenceSet.has(`${emp.id}:${dateStr}`)) return;
+      if (emp.contract_start && dateStr < emp.contract_start) return;
+      if (emp.contract_end && dateStr > emp.contract_end) return;
+
+      const kioskId = kioskByPlesso[emp.plesso_id] || 'kiosk-mattei';
+      const seed = (day * 31 + idx * 17) % 100;
+
+      // Variazioni realistiche di vitalità (orari standard 08:00-14:00 con tolleranza +/- 3m, scivolamenti, straordinari, permessi)
+      let inH = 8;
+      let inM = (seed % 5) - 2; // -2 .. +2 min (es. 07:58 .. 08:02)
+      let outH = 14;
+      let outM = (seed % 5) - 2;
+      let inReason = 'STANDARD';
+      let outReason = 'STANDARD';
+      let inNote = '';
+      let outNote = '';
+      let approval = 'APPROVED';
+      let isManual = false;
+
+      if (emp.default_shift === 'POMERIGGIO' && day % 2 === 0) {
+        inH = 13; inM = 30;
+        outH = 19; outM = 30;
+        inReason = 'SLIPPED';
+        outReason = 'SLIPPED';
+        inNote = 'Turno pomeridiano apertura palestra';
+      } else if (seed >= 88) {
+        // Prolungamento / Straordinario (35-45 min)
+        outH = 14;
+        outM = 35 + (seed % 10);
+        outReason = 'OVERTIME';
+        outNote = day % 2 === 0 ? 'Supporto riunione dipartimento' : 'Pulizia straordinaria laboratori';
+        approval = day <= 20 ? 'APPROVED' : 'PENDING';
+      } else if (seed >= 80 && seed < 84) {
+        // Orario scivolato 08:30 - 14:30 (saldo 0)
+        inH = 8; inM = 30;
+        outH = 14; outM = 30;
+        inReason = 'SLIPPED';
+        outReason = 'SLIPPED';
+        inNote = 'Orario scivolato concordato';
+      } else if (seed >= 75 && seed < 78) {
+        // Uscita anticipata per permesso breve
+        outH = 13; outM = 15;
+        outReason = 'EARLY_OUT';
+        outNote = 'Permesso breve motivi personali';
+        approval = 'APPROVED';
+      } else if (seed === 42) {
+        // Ingresso posticipato lieve (12 min)
+        inH = 8; inM = 12;
+        inReason = 'LATE_IN';
+        inNote = 'Ritardo autobus extraurbano';
+      } else if (seed === 15) {
+        // Dimenticanza timbratura inserita manualmente dalla Segreteria
+        isManual = true;
+        outNote = 'Timbratura integrata da Segreteria';
+      }
+
+      if (inM < 0) {
+        inH -= 1;
+        inM += 60;
+      }
+      if (outM < 0) {
+        outH -= 1;
+        outM += 60;
+      }
+
+      punches.push({
+        id: uuid(),
+        client_event_id: uuid(),
+        employee_id: emp.id,
+        plesso_id: emp.plesso_id,
+        kiosk_device_id: kioskId,
+        punched_at: isoAtDate(dateStr, inH, inM),
+        work_date: dateStr,
+        direction: 'IN',
+        reason: inReason,
+        note: inNote,
+        approval_status: inReason === 'STANDARD' ? 'APPROVED' : approval,
+        is_manual: isManual
+      });
+
+      punches.push({
+        id: uuid(),
+        client_event_id: uuid(),
+        employee_id: emp.id,
+        plesso_id: emp.plesso_id,
+        kiosk_device_id: kioskId,
+        punched_at: isoAtDate(dateStr, outH, outM),
+        work_date: dateStr,
+        direction: 'OUT',
+        reason: outReason,
+        note: outNote,
+        approval_status: outReason === 'STANDARD' ? 'APPROVED' : approval,
+        is_manual: isManual
+      });
+    });
+  }
+
+  return punches;
+}
+
 function createInitialSeed() {
   const today = toLocalDateStr();
   const pMattei = 'plesso-mattei';
@@ -85,34 +217,134 @@ function createInitialSeed() {
       id: 'emp-debartolo',
       first_name: 'Angelo',
       last_name: 'De Bartolo',
-      qualification: 'ASSISTENTE_TECNICO',
+      qualification: 'COLLABORATORE_SCOLASTICO',
       plesso_id: pMattei,
       contract_type: 'TD_3006',
       contract_start: '2026-09-01',
       contract_end: '2027-06-30',
       qr_token: 'ATA-MATTEI-DEBARTOLO'
     }),
-    makeEmp({ id: 'emp-pittari', first_name: 'Domenico', last_name: 'Pittari', plesso_id: pMattei, qr_token: 'ATA-MATTEI-PITTARI' }),
-    makeEmp({ id: 'emp-fittipaldi', first_name: 'Giuseppina', last_name: 'Fittipaldi', qualification: 'ASSISTENTE_AMMINISTRATIVO', plesso_id: pMattei, qr_token: 'ATA-MATTEI-FITTIPALDI' }),
-    makeEmp({ id: 'emp-martire', first_name: 'Lucia', last_name: 'Martire', qualification: 'ASSISTENTE_AMMINISTRATIVO', plesso_id: pMattei, qr_token: 'ATA-MATTEI-MARTIRE' }),
-    makeEmp({ id: 'emp-debarti', first_name: 'Isabella', last_name: 'De Barti', plesso_id: pMattei, qr_token: 'ATA-MATTEI-DEBARTI' }),
-    makeEmp({ id: 'emp-mele', first_name: 'Nicolino', last_name: 'Mele', plesso_id: pMattei, regime_type: '6x600', daily_minutes: 360, work_days: [1, 2, 3, 4, 5, 6], qr_token: 'ATA-MATTEI-MELE' }),
-    makeEmp({ id: 'emp-stamato', first_name: 'Massimo', last_name: 'Stamato', plesso_id: pMattei, default_shift: 'POMERIGGIO', qr_token: 'ATA-MATTEI-STAMATO' }),
-    makeEmp({ id: 'emp-buccino', first_name: 'Teresa', last_name: 'Buccino', plesso_id: pMattei, qr_token: 'ATA-MATTEI-BUCCINO' }),
-    makeEmp({ id: 'emp-grosso', first_name: 'Lina', last_name: 'Grosso', plesso_id: pMattei, qr_token: 'ATA-MATTEI-GROSSO' }),
-    makeEmp({ id: 'emp-valicenti', first_name: 'Maria', last_name: 'Valicenti', plesso_id: pAlfano, qr_token: 'ATA-ALFANO-VALICENTI' }),
-    makeEmp({ id: 'emp-vico', first_name: 'Aldo', last_name: 'Vico', plesso_id: pGaribaldi, qr_token: 'ATA-GARIBALDI-VICO' }),
-    makeEmp({ id: 'emp-frega', first_name: 'Gabriele', last_name: 'Frega', plesso_id: pMormanno, qr_token: 'ATA-MORMANNO-FREGA' })
+    makeEmp({
+      id: 'emp-pittari',
+      first_name: 'Domenico',
+      last_name: 'Pittari',
+      qualification: 'ASSISTENTE_TECNICO',
+      plesso_id: pMattei,
+      qr_token: 'ATA-MATTEI-PITTARI'
+    }),
+    makeEmp({
+      id: 'emp-fittipaldi',
+      first_name: 'Giuseppina',
+      last_name: 'Fittipaldi',
+      qualification: 'COLLABORATORE_SCOLASTICO',
+      plesso_id: pMattei,
+      qr_token: 'ATA-MATTEI-FITTIPALDI'
+    }),
+    makeEmp({
+      id: 'emp-martire',
+      first_name: 'Lucia',
+      last_name: 'Martire',
+      qualification: 'ASSISTENTE_AMMINISTRATIVO',
+      plesso_id: pMattei,
+      qr_token: 'ATA-MATTEI-MARTIRE'
+    }),
+    makeEmp({
+      id: 'emp-debarti',
+      first_name: 'Isabella',
+      last_name: 'De Barti',
+      qualification: 'ASSISTENTE_AMMINISTRATIVO',
+      plesso_id: pMattei,
+      qr_token: 'ATA-MATTEI-DEBARTI'
+    }),
+    makeEmp({
+      id: 'emp-mele',
+      first_name: 'Nicolino',
+      last_name: 'Mele',
+      qualification: 'ASSISTENTE_AMMINISTRATIVO',
+      plesso_id: pMattei,
+      qr_token: 'ATA-MATTEI-MELE'
+    }),
+    makeEmp({
+      id: 'emp-stamato',
+      first_name: 'Massimo',
+      last_name: 'Stamato',
+      qualification: 'COLLABORATORE_SCOLASTICO',
+      plesso_id: pMattei,
+      default_shift: 'POMERIGGIO',
+      qr_token: 'ATA-MATTEI-STAMATO'
+    }),
+    makeEmp({
+      id: 'emp-buccino',
+      first_name: 'Teresa',
+      last_name: 'Buccino',
+      qualification: 'COLLABORATORE_SCOLASTICO',
+      plesso_id: pMattei,
+      qr_token: 'ATA-MATTEI-BUCCINO'
+    }),
+    makeEmp({
+      id: 'emp-grosso',
+      first_name: 'Lina',
+      last_name: 'Grosso',
+      qualification: 'COLLABORATORE_SCOLASTICO',
+      plesso_id: pMattei,
+      qr_token: 'ATA-MATTEI-GROSSO'
+    }),
+    makeEmp({
+      id: 'emp-valicenti',
+      first_name: 'Maria',
+      last_name: 'Valicenti',
+      qualification: 'COLLABORATORE_SCOLASTICO',
+      plesso_id: pAlfano,
+      qr_token: 'ATA-ALFANO-VALICENTI'
+    }),
+    makeEmp({
+      id: 'emp-vico',
+      first_name: 'Aldo',
+      last_name: 'Vico',
+      qualification: 'ASSISTENTE_TECNICO',
+      plesso_id: pGaribaldi,
+      qr_token: 'ATA-GARIBALDI-VICO'
+    }),
+    makeEmp({
+      id: 'emp-frega',
+      first_name: 'Gabriele',
+      last_name: 'Frega',
+      qualification: 'COLLABORATORE_SCOLASTICO',
+      plesso_id: pMormanno,
+      qr_token: 'ATA-MORMANNO-FREGA'
+    })
   ];
 
-  const punches = [
+  // Assenze: Buccino e Stamato (L. 104 3 gg/mese), Fittipaldi (malattia ricorrente)
+  const absences = [
+    // Settembre 2026 - Buccino Teresa (3 gg L.104)
+    { id: uuid(), employee_id: 'emp-buccino', start_date: '2026-09-07', end_date: '2026-09-07', type: 'PERMESSO_104', note: 'Legge 104/92 (1/3 settembre)', created_at: '2026-09-01T08:00:00Z' },
+    { id: uuid(), employee_id: 'emp-buccino', start_date: '2026-09-16', end_date: '2026-09-16', type: 'PERMESSO_104', note: 'Legge 104/92 (2/3 settembre)', created_at: '2026-09-01T08:00:00Z' },
+    { id: uuid(), employee_id: 'emp-buccino', start_date: '2026-09-25', end_date: '2026-09-25', type: 'PERMESSO_104', note: 'Legge 104/92 (3/3 settembre)', created_at: '2026-09-01T08:00:00Z' },
+
+    // Settembre 2026 - Stamato Massimo (3 gg L.104)
+    { id: uuid(), employee_id: 'emp-stamato', start_date: '2026-09-04', end_date: '2026-09-04', type: 'PERMESSO_104', note: 'Legge 104/92 (1/3 settembre)', created_at: '2026-09-01T08:00:00Z' },
+    { id: uuid(), employee_id: 'emp-stamato', start_date: '2026-09-14', end_date: '2026-09-15', type: 'PERMESSO_104', note: 'Legge 104/92 (2-3/3 settembre)', created_at: '2026-09-01T08:00:00Z' },
+
+    // Settembre 2026 - Fittipaldi Giuseppina (episodi di malattia)
+    { id: uuid(), employee_id: 'emp-fittipaldi', start_date: '2026-09-09', end_date: '2026-09-10', type: 'MALATTIA', note: 'Certificato medico prot. INPS #4412', created_at: '2026-09-09T07:30:00Z' },
+    { id: uuid(), employee_id: 'emp-fittipaldi', start_date: '2026-09-22', end_date: '2026-09-23', type: 'MALATTIA', note: 'Certificato medico prot. INPS #4890', created_at: '2026-09-22T07:30:00Z' },
+
+    // Oggi (visibile subito in "Colpo d'occhio")
+    { id: uuid(), employee_id: 'emp-buccino', start_date: today, end_date: today, type: 'PERMESSO_104', note: 'Legge 104/92 mensile', created_at: new Date().toISOString() },
+    { id: uuid(), employee_id: 'emp-fittipaldi', start_date: today, end_date: today, type: 'MALATTIA', note: 'Assenza per malattia comunicata', created_at: new Date().toISOString() }
+  ];
+
+  const septemberPunches = buildSeptemberSimulation(employees, absences);
+
+  const todayPunches = [
     {
       id: uuid(),
       client_event_id: uuid(),
       employee_id: 'emp-debartolo',
       plesso_id: pMattei,
       kiosk_device_id: 'kiosk-mattei',
-      punched_at: isoAtToday(7, 45),
+      punched_at: isoAtToday(7, 58),
       work_date: today,
       direction: 'IN',
       reason: 'STANDARD',
@@ -137,10 +369,10 @@ function createInitialSeed() {
     {
       id: uuid(),
       client_event_id: uuid(),
-      employee_id: 'emp-fittipaldi',
+      employee_id: 'emp-martire',
       plesso_id: pMattei,
       kiosk_device_id: 'kiosk-mattei',
-      punched_at: isoAtToday(7, 40),
+      punched_at: isoAtToday(7, 59),
       work_date: today,
       direction: 'IN',
       reason: 'STANDARD',
@@ -151,14 +383,14 @@ function createInitialSeed() {
     {
       id: uuid(),
       client_event_id: uuid(),
-      employee_id: 'emp-fittipaldi',
+      employee_id: 'emp-martire',
       plesso_id: pMattei,
       kiosk_device_id: 'kiosk-mattei',
-      punched_at: isoAtToday(15, 45),
+      punched_at: isoAtToday(14, 40),
       work_date: today,
       direction: 'OUT',
       reason: 'OVERTIME',
-      note: 'Pratiche supplenze ATA',
+      note: 'Pratiche graduatorie ATA',
       approval_status: 'PENDING',
       is_manual: false
     },
@@ -168,25 +400,27 @@ function createInitialSeed() {
       employee_id: 'emp-valicenti',
       plesso_id: pAlfano,
       kiosk_device_id: 'kiosk-alfano',
-      punched_at: isoAtToday(7, 50),
+      punched_at: isoAtToday(8, 1),
       work_date: today,
       direction: 'IN',
       reason: 'STANDARD',
       note: '',
       approval_status: 'APPROVED',
       is_manual: false
-    }
-  ];
-
-  const absences = [
+    },
     {
       id: uuid(),
-      employee_id: 'emp-buccino',
-      start_date: today,
-      end_date: today,
-      type: 'FERIE',
-      note: 'Ferie autorizzate',
-      created_at: new Date().toISOString()
+      client_event_id: uuid(),
+      employee_id: 'emp-vico',
+      plesso_id: pGaribaldi,
+      kiosk_device_id: 'kiosk-garibaldi',
+      punched_at: isoAtToday(8, 0),
+      work_date: today,
+      direction: 'IN',
+      reason: 'STANDARD',
+      note: '',
+      approval_status: 'APPROVED',
+      is_manual: false
     }
   ];
 
@@ -201,7 +435,7 @@ function createInitialSeed() {
       break_mode: 'auto_deduct',
       kiosk_autoconfirm_seconds: 60,
       school_year_start_month: 9,
-      default_regime: '5x712'
+      default_regime: '6x600'
     },
     plessi: [
       { id: pMattei, name: 'Sede Principale Mattei', code: 'MATTEI', address: 'Via delle Querce', active: true },
@@ -221,7 +455,7 @@ function createInitialSeed() {
       { id: 'kiosk-garibaldi', name: 'Portineria Liceo Classico Garibaldi', plesso_id: pGaribaldi, device_token: 'KIOSK-GARIBALDI-01', pin: '1234', active: true, last_seen_at: new Date().toISOString() },
       { id: 'kiosk-mormanno', name: 'Portineria L.S. Mormanno', plesso_id: pMormanno, device_token: 'KIOSK-MORMANNO-01', pin: '1234', active: true, last_seen_at: new Date().toISOString() }
     ],
-    punches,
+    punches: [...septemberPunches, ...todayPunches],
     absences,
     audit_logs: [
       {
@@ -230,9 +464,9 @@ function createInitialSeed() {
         actor_role: 'DSGA',
         action: 'SEED_INIT',
         entity_type: 'system',
-        entity_id: 'demo-v2',
+        entity_id: 'demo-v3',
         before_data: null,
-        after_data: { message: 'Dati simulazione IIS Mattei-Garibaldi-Alfano e L.S. Mormanno inizializzati' },
+        after_data: { message: 'Dati simulazione Settembre 2026 + ruoli aggiornati inizializzati' },
         created_at: new Date().toISOString()
       }
     ]

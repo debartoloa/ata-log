@@ -2,6 +2,12 @@
 
 Tutte le modifiche rilevanti a **ATALog** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
+## [v1.1.1] - 2026-11-29
+
+### Changed
+- Aggiornate le qualifiche del personale ATA di simulazione: Collaboratori Scolastici (`De Bartolo`, `Fittipaldi`, `Stamato`, `Buccino`, `Grosso`, `Valicenti`, `Frega`), Assistenti Tecnici (`Pittari`, `Vico`), Assistenti Amministrativi (`Martire`, `De Barti`, `Mele`).
+- Impostato il regime standard di simulazione a 6 giorni × 6h (`08:00–14:00`) e popolato il mese di **Settembre 2026** con timbrature realistiche (ingressi/uscite entro tolleranza, orari scivolati, turni pomeridiani, straordinari, permessi brevi, rettifiche manuali), **Legge 104** (3 gg/mese per `Buccino` e `Stamato`) ed episodi di malattia per `Fittipaldi`.
+
 ## [v1.1.0] - 2026-11-29
 
 ### Added
