@@ -39,6 +39,7 @@ function openModal(title, html, onReady) {
 
 function closeModal() {
   modalBackdrop.classList.add('hidden');
+  modalBackdrop.querySelector('.modal-box')?.classList.remove('modal-lg');
   modalBody.innerHTML = '';
 }
 

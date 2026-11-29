@@ -2,6 +2,13 @@
 
 Tutte le modifiche rilevanti a **ATALog** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
+## [v1.4.0] - 2026-11-29
+
+### Added
+- Nominativi cliccabili nei riepiloghi e nel *Colpo d'occhio* (`.emp-link-btn` con icona scheda) per aprire il **Riepilogo Individuale Dipendente** (`js/ui-admin.js`).
+- Scheda individuale completa con intestazione anagrafica, card dei totali del periodo, tabella analitica giorno per giorno (Ingresso, Uscita, Plesso, Causale, Delta Minuti, Ore Lavorate, Stato, Note) e selettore rapido periodo/data.
+- Funzioni dedicate **Stampa / PDF** (prospetto formale A4 intestato con riquadro **Data, Firma del Dipendente e Visto DSGA**) ed **Esporta CSV** in `js/export.js`.
+
 ## [v1.3.0] - 2026-11-29
 
 ### Added

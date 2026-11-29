@@ -123,3 +123,122 @@ export function printBadgeCards(employees, instituteName, plessiMap) {
     `<div class="badge-grid">${cardsHtml}</div>`
   );
 }
+
+export function exportEmployeeDetailCSV(employee, range, dailyRows) {
+  const headers = [
+    'Data',
+    'Ingresso',
+    'Uscita',
+    'Plesso',
+    'Causale / Giustificativo',
+    'Delta Minuti',
+    'Ore Lavorate',
+    'Stato',
+    'Note'
+  ];
+  const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+  const lines = [headers.map(escapeCsv).join(';')];
+
+  for (const row of dailyRows) {
+    lines.push(
+      [
+        row.dateFormatted,
+        row.inTime,
+        row.outTime,
+        row.plessoName,
+        row.reasonText,
+        row.deltaText,
+        row.workedText,
+        row.statusText,
+        row.noteText
+      ]
+        .map(escapeCsv)
+        .join(';')
+    );
+  }
+
+  const csvContent = '\uFEFF' + lines.join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `ATALog_${employee.last_name}_${employee.first_name}_${range.start}_${range.end}.csv`.replace(/\s+/g, '_');
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export function printEmployeeDetailReport({
+  instituteName,
+  employee,
+  qualificationLabel,
+  plessoName,
+  regimeLabel,
+  range,
+  totals,
+  dailyRows
+}) {
+  const rowsHtml = dailyRows
+    .map(
+      (r) => `<tr>
+        <td>${r.dateFormatted}</td>
+        <td>${r.inTime}</td>
+        <td>${r.outTime}</td>
+        <td>${r.plessoName}</td>
+        <td>${r.reasonText}</td>
+        <td>${r.deltaText}</td>
+        <td>${r.workedText}</td>
+        <td>${r.statusText}</td>
+        <td>${r.noteText}</td>
+      </tr>`
+    )
+    .join('');
+
+  const bodyHtml = `
+    <div style="border:1px solid #cbd5e1;border-radius:8px;padding:12px;margin-bottom:14px;background:#f8fafc;">
+      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;font-size:13px;">
+        <div><strong>Dipendente:</strong> ${employee.last_name} ${employee.first_name}</div>
+        <div><strong>Qualifica:</strong> ${qualificationLabel}</div>
+        <div><strong>Plesso Prevalente:</strong> ${plessoName}</div>
+        <div><strong>Regime Orario:</strong> ${regimeLabel}</div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px;font-size:12px;">
+      <div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;"><strong>Presenze:</strong> ${totals.presentDays} gg<br><strong>Giustificativi:</strong> ${totals.justifiedAbsenceDays} gg<br><strong>Assenze N.G.:</strong> ${totals.missingDays} gg</div>
+      <div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;"><strong>Ore Dovute:</strong> ${formatMinutes(totals.expectedMinutes)}<br><strong>Ore Lavorate:</strong> ${formatMinutes(totals.workedMinutes)}</div>
+      <div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;"><strong>Saldo Periodo:</strong> ${formatMinutes(totals.balanceMinutes, true)}<br><strong>Debito Orario:</strong> ${formatMinutes(totals.deficitMinutes)}</div>
+      <div style="border:1px solid #cbd5e1;border-radius:6px;padding:8px;"><strong>Straordinario Tot.:</strong> ${formatMinutes(totals.overtimeMinutes)}<br><strong>Approvato:</strong> ${formatMinutes(totals.overtimeApprovedMinutes)}</div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Data</th>
+          <th>Ingresso</th>
+          <th>Uscita</th>
+          <th>Plesso</th>
+          <th>Causale / Giustif.</th>
+          <th>Delta</th>
+          <th>Lavorato</th>
+          <th>Stato</th>
+          <th>Note</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:32px;padding-top:16px;font-size:12px;page-break-inside:avoid;">
+      <div><strong>Data</strong><div style="border-bottom:1px solid #475569;height:28px;"></div></div>
+      <div><strong>Firma del Dipendente</strong><div style="border-bottom:1px solid #475569;height:28px;"></div></div>
+      <div><strong>Visto DSGA</strong><div style="border-bottom:1px solid #475569;height:28px;"></div></div>
+    </div>
+  `;
+
+  printHtmlDocument(
+    `${instituteName} — Riepilogo Individuale Presenze ATA`,
+    `Periodo: ${range.label} (${formatDateIT(range.start)} – ${formatDateIT(range.end)})`,
+    bodyHtml
+  );
+}

@@ -19,9 +19,21 @@ import {
   formatDateIT,
   toLocalDateStr
 } from './config.js';
-import { calculateDailySummary, calculatePeriodAggregates, calculatePunchDeltaMinutes } from './time-engine.js';
+import {
+  calculateDailySummary,
+  calculatePeriodAggregates,
+  calculatePunchDeltaMinutes,
+  getPeriodRange,
+  listDatesInRange
+} from './time-engine.js';
 import { generateQrSvg } from './qr-gen.js';
-import { exportSummaryCSV, printHtmlDocument, printBadgeCards } from './export.js';
+import {
+  exportSummaryCSV,
+  printHtmlDocument,
+  printBadgeCards,
+  exportEmployeeDetailCSV,
+  printEmployeeDetailReport
+} from './export.js';
 
 export class AdminView {
   constructor({ rootEl, repo, user, setLoading, onLogout, openModal, closeModal, onLongPressBrand }) {
@@ -219,7 +231,7 @@ export class AdminView {
           ? `<button type="button" class="btn btn-sm btn-amber btn-fix-incomplete" data-emp-id="${s.employee.id}" data-date="${today}" data-dir="${fixDir}">Regolarizza</button>`
           : `<button type="button" class="btn btn-sm btn-outline btn-manual-punch" data-emp-id="${s.employee.id}">+ Timbra</button>`;
         return `<tr>
-          <td><strong>${s.employee.last_name} ${s.employee.first_name}</strong><br><span class="text-muted">${QUALIFICATIONS[s.employee.qualification] || ''}</span></td>
+          <td>${this._empLinkHtml(s.employee)}<br><span class="text-muted">${QUALIFICATIONS[s.employee.qualification] || ''}</span></td>
           <td>${plessiMap[s.employee.plesso_id]?.name || '-'}</td>
           <td><span class="badge ${meta.badge}">${meta.label}${absLabel}</span> ${tagsHtml}</td>
           <td>${formatTimeIT(s.firstIn)}</td>
@@ -290,6 +302,20 @@ export class AdminView {
         })
       );
     });
+    this._bindEmployeeDetailLinks();
+  }
+
+  _empLinkHtml(emp) {
+    return `<button type="button" class="emp-link-btn" data-emp-detail="${emp.id}" title="Apri riepilogo individuale">
+      <span>${emp.last_name} ${emp.first_name}</span>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+    </button>`;
+  }
+
+  _bindEmployeeDetailLinks() {
+    document.querySelectorAll('.emp-link-btn').forEach((btn) => {
+      btn.addEventListener('click', () => this._openEmployeeSummaryModal(btn.dataset.empDetail));
+    });
   }
 
   _renderReportsTab(container) {
@@ -310,7 +336,7 @@ export class AdminView {
 
     const rowsHtml = rows
       .map((r) => `<tr>
-        <td><strong>${r.employee.last_name} ${r.employee.first_name}</strong></td>
+        <td>${this._empLinkHtml(r.employee)}</td>
         <td>${plessiMap[r.employee.plesso_id]?.name || '-'}</td>
         <td>${r.presentDays}</td>
         <td>${r.justifiedAbsenceDays}</td>
@@ -391,6 +417,7 @@ export class AdminView {
         html
       );
     });
+    this._bindEmployeeDetailLinks();
   }
 
   _renderApprovalsTab(container) {
@@ -1110,5 +1137,218 @@ export class AdminView {
         await this.refreshData();
       });
     });
+  }
+
+  _openEmployeeSummaryModal(empId, mode = this.reportMode, dateStr = this.reportDate) {
+    const emp = this.bundle.employees.find((e) => e.id === empId);
+    if (!emp) return;
+
+    const { punches, absences, settings, schedulePeriods } = this.bundle;
+    const plessiMap = this._plessiMap();
+    const today = toLocalDateStr();
+    const range = getPeriodRange(mode, dateStr);
+    const effectiveEnd = range.end > today && mode !== 'day' ? today : range.end;
+    const dates = effectiveEnd >= range.start ? listDatesInRange(range.start, effectiveEnd) : [range.start];
+
+    const totals = {
+      expectedMinutes: 0,
+      workedMinutes: 0,
+      balanceMinutes: 0,
+      overtimeMinutes: 0,
+      overtimeApprovedMinutes: 0,
+      deficitMinutes: 0,
+      presentDays: 0,
+      justifiedAbsenceDays: 0,
+      missingDays: 0
+    };
+
+    const dailyRows = [];
+    for (const d of dates) {
+      const s = calculateDailySummary(emp, d, punches, absences, settings, schedulePeriods, today);
+      totals.expectedMinutes += s.expectedMinutes;
+      totals.workedMinutes += s.workedMinutes;
+      totals.balanceMinutes += s.balanceMinutes;
+      totals.overtimeMinutes += s.overtimeMinutes;
+      totals.overtimeApprovedMinutes += s.overtimeApprovedMinutes;
+      totals.deficitMinutes += s.deficitMinutes;
+
+      if (s.status === 'PRESENT' || s.status === 'COMPLETED' || s.status === 'ANOMALY_MISSING_OUT' || s.status === 'ANOMALY_MISSING_IN') {
+        totals.presentDays += 1;
+      } else if (s.status === 'ABSENT_JUSTIFIED') {
+        totals.justifiedAbsenceDays += 1;
+      } else if (s.status === 'MISSING') {
+        totals.missingDays += 1;
+      }
+
+      // Salta giorni non lavorativi vuoti su periodi lunghi (mese/anno) per leggibilità
+      if (s.status === 'OFF_DAY' && s.punches.length === 0 && mode !== 'day' && mode !== 'week') {
+        continue;
+      }
+
+      const weekday = new Date(`${d}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'short' });
+      const dateFormatted = `${weekday.charAt(0).toUpperCase() + weekday.slice(1)} ${formatDateIT(d)}`;
+      const inTime = formatTimeIT(s.firstIn);
+      const outTime = formatTimeIT(s.lastOut);
+      const punchPlesso = s.punches[0]?.plesso_id ? plessiMap[s.punches[0].plesso_id]?.name : null;
+      const plessoName = punchPlesso || plessiMap[emp.plesso_id]?.name || '-';
+
+      let reasonText = '-';
+      if (s.absence) {
+        reasonText = ABSENCE_TYPES[s.absence.type] || s.absence.type;
+      } else if (s.tags.length > 0) {
+        reasonText = s.tags.map((t) => PUNCH_REASONS[t]?.label || t).join(', ');
+      } else if (s.punches.length > 0) {
+        reasonText = 'Standard';
+      }
+
+      const lastOutPunch = [...s.punches].reverse().find((p) => p.direction === 'OUT');
+      const deltaMin = s.isIncomplete
+        ? 0
+        : lastOutPunch
+          ? calculatePunchDeltaMinutes(lastOutPunch, emp, s, settings)
+          : s.punches[0]
+            ? calculatePunchDeltaMinutes(s.punches[0], emp, s, settings)
+            : 0;
+
+      const deltaText = deltaMin > 0 ? `+${deltaMin} min` : deltaMin < 0 ? `${deltaMin} min` : '0 min';
+      const workedText = s.isIncomplete ? 'In sospeso' : formatMinutes(s.workedMinutes);
+
+      let statusText = DAILY_STATUS_META[s.status]?.label || s.status;
+      let statusBadge = DAILY_STATUS_META[s.status]?.badge || 'badge-neutral';
+      if (s.hasPendingApproval) {
+        statusText = 'Da verificare';
+        statusBadge = 'badge-amber';
+      } else if (s.status === 'COMPLETED' || s.status === 'PRESENT') {
+        statusText = 'Approvato';
+        statusBadge = 'badge-green';
+      } else if (s.status === 'ABSENT_JUSTIFIED') {
+        statusText = 'Giustificato';
+        statusBadge = 'badge-neutral';
+      }
+
+      const notes = [];
+      if (s.absence?.note) notes.push(s.absence.note);
+      for (const p of s.punches) {
+        if (p.note) notes.push(p.note);
+      }
+
+      dailyRows.push({
+        dateFormatted,
+        inTime,
+        outTime,
+        plessoName,
+        reasonText,
+        deltaMin,
+        deltaText,
+        workedText,
+        statusText,
+        statusBadge,
+        noteText: notes.join(' • ') || '-'
+      });
+    }
+
+    const qualLabel = QUALIFICATIONS[emp.qualification] || emp.qualification;
+    const plessoMain = plessiMap[emp.plesso_id]?.name || '-';
+    const regimeLabel = `${REGIMES[emp.regime_type]?.label || emp.regime_type} (${emp.weekly_hours}h)`;
+
+    const tableRowsHtml = dailyRows
+      .map((r) => {
+        const dCls = r.deltaMin > 0 ? 'badge-blue' : r.deltaMin < 0 ? 'badge-amber' : 'badge-neutral';
+        return `<tr>
+          <td>${r.dateFormatted}</td>
+          <td>${r.inTime}</td>
+          <td>${r.outTime}</td>
+          <td>${r.plessoName}</td>
+          <td>${r.reasonText}</td>
+          <td><span class="badge ${dCls}">${r.deltaText}</span></td>
+          <td>${r.workedText}</td>
+          <td><span class="badge ${r.statusBadge}">${r.statusText}</span></td>
+          <td class="text-muted">${r.noteText}</td>
+        </tr>`;
+      })
+      .join('');
+
+    this.openModal(
+      `Riepilogo Individuale — ${emp.last_name} ${emp.first_name}`,
+      `
+      <div class="flex-between" style="margin-bottom:12px;">
+        <div class="flex-gap">
+          <select id="emp-det-mode" style="max-width:170px;">
+            <option value="day" ${mode === 'day' ? 'selected' : ''}>Giorno</option>
+            <option value="week" ${mode === 'week' ? 'selected' : ''}>Settimana</option>
+            <option value="month" ${mode === 'month' ? 'selected' : ''}>Mese</option>
+            <option value="school_year" ${mode === 'school_year' ? 'selected' : ''}>Anno Scolastico</option>
+          </select>
+          <input type="date" id="emp-det-date" value="${dateStr}" style="max-width:165px;">
+        </div>
+        <div class="flex-gap">
+          <button type="button" id="emp-det-csv" class="btn btn-green btn-sm">Esporta CSV</button>
+          <button type="button" id="emp-det-print" class="btn btn-primary btn-sm">Stampa / PDF</button>
+        </div>
+      </div>
+
+      <div class="card" style="background:#f8fafc;margin-bottom:12px;">
+        <div class="form-row">
+          <div><strong>Dipendente:</strong> ${emp.last_name} ${emp.first_name}</div>
+          <div><strong>Qualifica:</strong> ${qualLabel}</div>
+          <div><strong>Plesso:</strong> ${plessoMain}</div>
+          <div><strong>Regime:</strong> ${regimeLabel}</div>
+        </div>
+        <div class="text-muted" style="margin-top:6px;">Periodo: <strong>${range.label}</strong> (${formatDateIT(range.start)} → ${formatDateIT(range.end)})</div>
+      </div>
+
+      <div class="kpi-grid" style="margin-bottom:12px;">
+        <div class="kpi-card kpi-green"><div class="kpi-value">${totals.presentDays}</div><div class="kpi-label">Presenze (gg)</div></div>
+        <div class="kpi-card"><div class="kpi-value">${totals.justifiedAbsenceDays} / ${totals.missingDays}</div><div class="kpi-label">Giustif. / N.G.</div></div>
+        <div class="kpi-card kpi-blue"><div class="kpi-value">${formatMinutes(totals.workedMinutes)}</div><div class="kpi-label">Lavorate / ${formatMinutes(totals.expectedMinutes)}</div></div>
+        <div class="kpi-card kpi-amber"><div class="kpi-value">${formatMinutes(totals.balanceMinutes, true)}</div><div class="kpi-label">Saldo (Straord: ${formatMinutes(totals.overtimeApprovedMinutes)})</div></div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Data</th>
+              <th>Ingresso</th>
+              <th>Uscita</th>
+              <th>Plesso</th>
+              <th>Causale / Giustif.</th>
+              <th>Delta Minuti</th>
+              <th>Ore Lav.</th>
+              <th>Stato</th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody>${tableRowsHtml || '<tr><td colspan="9" class="text-muted">Nessuna giornata lavorativa nel periodo selezionato.</td></tr>'}</tbody>
+        </table>
+      </div>
+      `,
+      () => {
+        document.querySelector('#modal-backdrop .modal-box')?.classList.add('modal-lg');
+        document.getElementById('emp-det-mode').addEventListener('change', (e) => {
+          this._openEmployeeSummaryModal(empId, e.target.value, document.getElementById('emp-det-date').value);
+        });
+        document.getElementById('emp-det-date').addEventListener('change', (e) => {
+          if (e.target.value) {
+            this._openEmployeeSummaryModal(empId, document.getElementById('emp-det-mode').value, e.target.value);
+          }
+        });
+        document.getElementById('emp-det-csv').addEventListener('click', () => {
+          exportEmployeeDetailCSV(emp, range, dailyRows);
+        });
+        document.getElementById('emp-det-print').addEventListener('click', () => {
+          printEmployeeDetailReport({
+            instituteName: settings.institute_name || 'Istituto Scolastico',
+            employee: emp,
+            qualificationLabel: qualLabel,
+            plessoName: plessoMain,
+            regimeLabel,
+            range,
+            totals,
+            dailyRows
+          });
+        });
+      }
+    );
   }
 }
