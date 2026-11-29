@@ -1,0 +1,613 @@
+/**
+ * ATALog — LocalDemoAdapter (IndexedDB)
+ * Consente l'uso completo offline-ready / dimostrativo della PWA senza configurare Supabase.
+ * Seed iniziale con istituto demo, 2 plessi, 8 dipendenti ATA, timbrature, giustificativi e Kiosk.
+ */
+
+import { toLocalDateStr } from './config.js';
+
+const DEMO_DB_NAME = 'atalog_demo_db';
+const DEMO_DB_VERSION = 1;
+const STORE_STATE = 'state';
+
+function uuid() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function generateQrToken() {
+  const bytes = new Uint8Array(9);
+  crypto.getRandomValues(bytes);
+  return (
+    'ATA-' +
+    Array.from(bytes)
+      .map((b) => b.toString(16).padStart(2, '0').toUpperCase())
+      .join('')
+  );
+}
+
+function isoAtToday(hour, minute) {
+  const d = new Date();
+  d.setHours(hour, minute, 0, 0);
+  return d.toISOString();
+}
+
+function createInitialSeed() {
+  const today = toLocalDateStr();
+  const plessoCentraleId = 'plesso-centrale-001';
+  const plessoSuccursaleId = 'plesso-succursale-002';
+
+  const employees = [
+    {
+      id: 'emp-1',
+      first_name: 'Maria',
+      last_name: 'Rossi',
+      qualification: 'COLLABORATORE_SCOLASTICO',
+      plesso_id: plessoCentraleId,
+      regime_type: '5x712',
+      weekly_hours: 36,
+      daily_minutes: 432,
+      work_days: [1, 2, 3, 4, 5],
+      default_shift: 'MATTINA',
+      qr_token: 'ATA-DEMO-0001-MARIA',
+      qr_issued_at: new Date().toISOString(),
+      active: true
+    },
+    {
+      id: 'emp-2',
+      first_name: 'Giuseppe',
+      last_name: 'Bianchi',
+      qualification: 'COLLABORATORE_SCOLASTICO',
+      plesso_id: plessoCentraleId,
+      regime_type: '6x600',
+      weekly_hours: 36,
+      daily_minutes: 360,
+      work_days: [1, 2, 3, 4, 5, 6],
+      default_shift: 'MATTINA',
+      qr_token: 'ATA-DEMO-0002-GIUSEPPE',
+      qr_issued_at: new Date().toISOString(),
+      active: true
+    },
+    {
+      id: 'emp-3',
+      first_name: 'Elena',
+      last_name: 'Conti',
+      qualification: 'ASSISTENTE_AMMINISTRATIVO',
+      plesso_id: plessoCentraleId,
+      regime_type: '5x712',
+      weekly_hours: 36,
+      daily_minutes: 432,
+      work_days: [1, 2, 3, 4, 5],
+      default_shift: 'MATTINA',
+      qr_token: 'ATA-DEMO-0003-ELENA',
+      qr_issued_at: new Date().toISOString(),
+      active: true
+    },
+    {
+      id: 'emp-4',
+      first_name: 'Luca',
+      last_name: 'Ferrari',
+      qualification: 'ASSISTENTE_TECNICO',
+      plesso_id: plessoCentraleId,
+      regime_type: '5x712',
+      weekly_hours: 36,
+      daily_minutes: 432,
+      work_days: [1, 2, 3, 4, 5],
+      default_shift: 'POMERIGGIO',
+      qr_token: 'ATA-DEMO-0004-LUCA',
+      qr_issued_at: new Date().toISOString(),
+      active: true
+    },
+    {
+      id: 'emp-5',
+      first_name: 'Anna',
+      last_name: 'Esposito',
+      qualification: 'COLLABORATORE_SCOLASTICO',
+      plesso_id: plessoSuccursaleId,
+      regime_type: '6x600',
+      weekly_hours: 36,
+      daily_minutes: 360,
+      work_days: [1, 2, 3, 4, 5, 6],
+      default_shift: 'MATTINA',
+      qr_token: 'ATA-DEMO-0005-ANNA',
+      qr_issued_at: new Date().toISOString(),
+      active: true
+    },
+    {
+      id: 'emp-6',
+      first_name: 'Marco',
+      last_name: 'Ricci',
+      qualification: 'COLLABORATORE_SCOLASTICO',
+      plesso_id: plessoSuccursaleId,
+      regime_type: 'custom',
+      weekly_hours: 18,
+      daily_minutes: 216,
+      work_days: [1, 2, 3, 4, 5],
+      default_shift: 'MATTINA',
+      qr_token: 'ATA-DEMO-0006-MARCO',
+      qr_issued_at: new Date().toISOString(),
+      active: true
+    }
+  ];
+
+  const punches = [
+    {
+      id: uuid(),
+      client_event_id: uuid(),
+      employee_id: 'emp-1',
+      plesso_id: plessoCentraleId,
+      kiosk_device_id: 'kiosk-demo-1',
+      punched_at: isoAtToday(7, 30),
+      work_date: today,
+      direction: 'IN',
+      reason: 'STANDARD',
+      note: '',
+      approval_status: 'APPROVED',
+      is_manual: false
+    },
+    {
+      id: uuid(),
+      client_event_id: uuid(),
+      employee_id: 'emp-2',
+      plesso_id: plessoCentraleId,
+      kiosk_device_id: 'kiosk-demo-1',
+      punched_at: isoAtToday(8, 30),
+      work_date: today,
+      direction: 'IN',
+      reason: 'SLIPPED',
+      note: 'Apertura laboratorio su richiesta DSGA',
+      approval_status: 'PENDING',
+      is_manual: false
+    },
+    {
+      id: uuid(),
+      client_event_id: uuid(),
+      employee_id: 'emp-3',
+      plesso_id: plessoCentraleId,
+      kiosk_device_id: 'kiosk-demo-1',
+      punched_at: isoAtToday(7, 45),
+      work_date: today,
+      direction: 'IN',
+      reason: 'STANDARD',
+      note: '',
+      approval_status: 'APPROVED',
+      is_manual: false
+    },
+    {
+      id: uuid(),
+      client_event_id: uuid(),
+      employee_id: 'emp-3',
+      plesso_id: plessoCentraleId,
+      kiosk_device_id: 'kiosk-demo-1',
+      punched_at: isoAtToday(15, 35),
+      work_date: today,
+      direction: 'OUT',
+      reason: 'OVERTIME',
+      note: 'Chiusura graduatorie ATA',
+      approval_status: 'PENDING',
+      is_manual: false
+    }
+  ];
+
+  const absences = [
+    {
+      id: uuid(),
+      employee_id: 'emp-5',
+      start_date: today,
+      end_date: today,
+      type: 'FERIE',
+      note: 'Ferie programmate',
+      created_at: new Date().toISOString()
+    }
+  ];
+
+  return {
+    institute_settings: {
+      id: 1,
+      institute_name: 'I.C. "Alessandro Volta" (Demo)',
+      tolerance_minutes: 5,
+      break_threshold_minutes: 360,
+      break_duration_minutes: 30,
+      break_mode: 'auto_deduct',
+      kiosk_autoconfirm_seconds: 4,
+      school_year_start_month: 9,
+      default_regime: '5x712'
+    },
+    plessi: [
+      { id: plessoCentraleId, name: 'Sede Centrale', code: 'CENTRALE', address: 'Via Roma 1', active: true },
+      { id: plessoSuccursaleId, name: 'Plesso Succursale Nord', code: 'NORD', address: 'Via Dante 18', active: true }
+    ],
+    schedule_periods: [],
+    profiles: [
+      { id: 'user-dsga', email: 'dsga@scuola.edu.it', full_name: 'Dott.ssa Laura Verdi (DSGA)', role: 'DSGA', active: true, demo_pwd: 'dsga1234' },
+      { id: 'user-segr', email: 'segreteria@scuola.edu.it', full_name: 'Ufficio Segreteria ATA', role: 'SEGRETERIA', active: true, demo_pwd: 'segr1234' }
+    ],
+    employees,
+    kiosk_devices: [
+      {
+        id: 'kiosk-demo-1',
+        name: 'Tablet Portineria Centrale',
+        plesso_id: plessoCentraleId,
+        device_token: 'KIOSK-DEMO-CENTRALE',
+        pin: '1234',
+        active: true,
+        last_seen_at: new Date().toISOString()
+      }
+    ],
+    punches,
+    absences,
+    audit_logs: [
+      {
+        id: uuid(),
+        actor_email: 'dsga@scuola.edu.it',
+        actor_role: 'DSGA',
+        action: 'SEED_INIT',
+        entity_type: 'system',
+        entity_id: 'demo',
+        before_data: null,
+        after_data: { message: 'Ambiente Demo locale inizializzato' },
+        created_at: new Date().toISOString()
+      }
+    ]
+  };
+}
+
+function openDemoDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DEMO_DB_NAME, DEMO_DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_STATE)) {
+        db.createObjectStore(STORE_STATE, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export class LocalDemoAdapter {
+  async _load() {
+    const db = await openDemoDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_STATE, 'readonly');
+      const req = tx.objectStore(STORE_STATE).get('root');
+      req.onsuccess = async () => {
+        if (req.result?.data) {
+          resolve(req.result.data);
+        } else {
+          const seed = createInitialSeed();
+          await this._save(seed);
+          resolve(seed);
+        }
+      };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async _save(data) {
+    const db = await openDemoDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_STATE, 'readwrite');
+      tx.objectStore(STORE_STATE).put({ id: 'root', data });
+      tx.oncomplete = () => resolve(data);
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async signIn(email, password) {
+    const db = await this._load();
+    const user = db.profiles.find(
+      (p) => p.email.toLowerCase() === email.trim().toLowerCase() && p.active !== false
+    );
+    if (!user || (user.demo_pwd && user.demo_pwd !== password)) {
+      throw new Error('Credenziali non valide. (Demo DSGA: dsga@scuola.edu.it / dsga1234 | Segreteria: segreteria@scuola.edu.it / segr1234)');
+    }
+    return {
+      user: { id: user.id, email: user.email, full_name: user.full_name, role: user.role }
+    };
+  }
+
+  async resetPassword(email) {
+    const db = await this._load();
+    const exists = db.profiles.some((p) => p.email.toLowerCase() === email.trim().toLowerCase());
+    if (!exists) throw new Error('Email non trovata tra le utenze abilitate.');
+    return { ok: true, message: 'In modalità Demo usa le credenziali predefinite o il pannello Manutentore.' };
+  }
+
+  async loadAdminBundle() {
+    const db = await this._load();
+    return {
+      settings: db.institute_settings,
+      plessi: db.plessi,
+      schedulePeriods: db.schedule_periods,
+      employees: db.employees,
+      punches: db.punches,
+      absences: db.absences,
+      kiosks: db.kiosk_devices.map(({ pin, ...rest }) => rest),
+      profiles: db.profiles.map(({ demo_pwd, ...rest }) => rest),
+      auditLogs: db.audit_logs.slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    };
+  }
+
+  async kioskLookupBadge(deviceToken, qrToken) {
+    const db = await this._load();
+    const kiosk = db.kiosk_devices.find((k) => k.device_token === deviceToken && k.active);
+    if (!kiosk) throw new Error('Dispositivo Kiosk non autorizzato o disattivato.');
+
+    const emp = db.employees.find((e) => e.qr_token === qrToken && e.active !== false);
+    if (!emp) throw new Error('Badge QR non riconosciuto o revocato.');
+
+    const today = toLocalDateStr();
+    const todayPunches = db.punches
+      .filter((p) => p.employee_id === emp.id && p.work_date === today)
+      .sort((a, b) => new Date(b.punched_at) - new Date(a.punched_at));
+
+    const plesso = db.plessi.find((pl) => pl.id === kiosk.plesso_id);
+    return {
+      ok: true,
+      employee: {
+        id: emp.id,
+        first_name: emp.first_name,
+        last_name: emp.last_name,
+        qualification: emp.qualification
+      },
+      kiosk_plesso: { id: kiosk.plesso_id, name: plesso?.name || 'Plesso' },
+      last_direction_today: todayPunches[0]?.direction || null,
+      autoconfirm_seconds: db.institute_settings.kiosk_autoconfirm_seconds ?? 4
+    };
+  }
+
+  async kioskSubmitPunch(payload) {
+    const db = await this._load();
+    const kiosk = db.kiosk_devices.find((k) => k.device_token === payload.device_token && k.active);
+    if (!kiosk) throw new Error('Dispositivo Kiosk non autorizzato.');
+
+    const emp = db.employees.find((e) => e.qr_token === payload.qr_token && e.active !== false);
+    if (!emp) throw new Error('Badge QR non valido o revocato.');
+
+    if (db.punches.some((p) => p.client_event_id === payload.client_event_id)) {
+      return { ok: true, duplicate: true };
+    }
+
+    const punchedAt = payload.punched_at || new Date().toISOString();
+    const needsApproval = ['LATE_IN', 'EARLY_OUT', 'SLIPPED', 'OVERTIME'].includes(payload.reason);
+    const punch = {
+      id: uuid(),
+      client_event_id: payload.client_event_id,
+      employee_id: emp.id,
+      plesso_id: kiosk.plesso_id,
+      kiosk_device_id: kiosk.id,
+      punched_at: punchedAt,
+      work_date: toLocalDateStr(punchedAt),
+      direction: payload.direction,
+      reason: payload.reason || 'STANDARD',
+      note: payload.note || '',
+      approval_status: needsApproval ? 'PENDING' : 'APPROVED',
+      is_manual: false,
+      created_at: new Date().toISOString()
+    };
+    db.punches.push(punch);
+    await this._save(db);
+    return { ok: true, punch_id: punch.id, duplicate: false };
+  }
+
+  async kioskVerifyPin(deviceToken, pin) {
+    const db = await this._load();
+    const kiosk = db.kiosk_devices.find((k) => k.device_token === deviceToken && k.active);
+    if (!kiosk) return false;
+    return kiosk.pin === String(pin);
+  }
+
+  async saveEmployee(emp, actor) {
+    const db = await this._load();
+    if (emp.id) {
+      const idx = db.employees.findIndex((e) => e.id === emp.id);
+      if (idx === -1) throw new Error('Dipendente non trovato.');
+      const before = { ...db.employees[idx] };
+      db.employees[idx] = { ...before, ...emp };
+      this._pushAudit(db, actor, 'UPDATE_EMPLOYEE', 'employee', emp.id, before, db.employees[idx]);
+    } else {
+      const created = {
+        ...emp,
+        id: uuid(),
+        qr_token: generateQrToken(),
+        qr_issued_at: new Date().toISOString(),
+        active: true
+      };
+      db.employees.push(created);
+      this._pushAudit(db, actor, 'CREATE_EMPLOYEE', 'employee', created.id, null, created);
+    }
+    await this._save(db);
+    return { ok: true };
+  }
+
+  async regenerateQrToken(employeeId, actor) {
+    const db = await this._load();
+    const emp = db.employees.find((e) => e.id === employeeId);
+    if (!emp) throw new Error('Dipendente non trovato.');
+    const oldToken = emp.qr_token;
+    emp.qr_token = generateQrToken();
+    emp.qr_issued_at = new Date().toISOString();
+    this._pushAudit(db, actor, 'REGENERATE_QR', 'employee', emp.id, { qr_token: oldToken }, { qr_token: emp.qr_token });
+    await this._save(db);
+    return emp.qr_token;
+  }
+
+  async saveManualPunch(punchData, actor) {
+    const db = await this._load();
+    if (punchData.id) {
+      const idx = db.punches.findIndex((p) => p.id === punchData.id);
+      if (idx === -1) throw new Error('Timbratura non trovata.');
+      const before = { ...db.punches[idx] };
+      db.punches[idx] = { ...before, ...punchData, is_manual: true };
+      this._pushAudit(db, actor, 'EDIT_PUNCH', 'punch', punchData.id, before, db.punches[idx]);
+    } else {
+      const created = {
+        id: uuid(),
+        client_event_id: uuid(),
+        ...punchData,
+        approval_status: punchData.approval_status || 'APPROVED',
+        is_manual: true,
+        created_by: actor.id,
+        created_at: new Date().toISOString()
+      };
+      db.punches.push(created);
+      this._pushAudit(db, actor, 'MANUAL_PUNCH', 'punch', created.id, null, created);
+    }
+    await this._save(db);
+    return { ok: true };
+  }
+
+  async deletePunch(punchId, actor) {
+    const db = await this._load();
+    const idx = db.punches.findIndex((p) => p.id === punchId);
+    if (idx === -1) throw new Error('Timbratura non trovata.');
+    const before = db.punches[idx];
+    db.punches.splice(idx, 1);
+    this._pushAudit(db, actor, 'DELETE_PUNCH', 'punch', punchId, before, null);
+    await this._save(db);
+    return { ok: true };
+  }
+
+  async setPunchApproval(punchId, status, approvalNote, actor) {
+    const db = await this._load();
+    const p = db.punches.find((item) => item.id === punchId);
+    if (!p) throw new Error('Timbratura non trovata.');
+    const before = { approval_status: p.approval_status, approval_note: p.approval_note };
+    p.approval_status = status;
+    p.approval_note = approvalNote || '';
+    p.approved_by = actor.id;
+    p.approved_at = new Date().toISOString();
+    this._pushAudit(db, actor, `APPROVAL_${status}`, 'punch', punchId, before, { approval_status: status, approval_note: p.approval_note });
+    await this._save(db);
+    return { ok: true };
+  }
+
+  async saveAbsence(absence, actor) {
+    const db = await this._load();
+    const created = {
+      id: uuid(),
+      ...absence,
+      created_by: actor.id,
+      created_at: new Date().toISOString()
+    };
+    db.absences.push(created);
+    this._pushAudit(db, actor, 'CREATE_ABSENCE', 'absence', created.id, null, created);
+    await this._save(db);
+    return { ok: true };
+  }
+
+  async deleteAbsence(id, actor) {
+    const db = await this._load();
+    const idx = db.absences.findIndex((a) => a.id === id);
+    if (idx !== -1) {
+      const before = db.absences[idx];
+      db.absences.splice(idx, 1);
+      this._pushAudit(db, actor, 'DELETE_ABSENCE', 'absence', id, before, null);
+      await this._save(db);
+    }
+    return { ok: true };
+  }
+
+  async saveSettings(newSettings, actor) {
+    const db = await this._load();
+    const before = { ...db.institute_settings };
+    db.institute_settings = { ...before, ...newSettings };
+    this._pushAudit(db, actor, 'UPDATE_SETTINGS', 'settings', '1', before, db.institute_settings);
+    await this._save(db);
+    return { ok: true };
+  }
+
+  async savePlesso(plesso, actor) {
+    const db = await this._load();
+    const created = { id: uuid(), ...plesso, active: true };
+    db.plessi.push(created);
+    this._pushAudit(db, actor, 'CREATE_PLESSO', 'plesso', created.id, null, created);
+    await this._save(db);
+    return { ok: true };
+  }
+
+  async saveSchedulePeriod(period, actor) {
+    const db = await this._load();
+    const created = { id: uuid(), ...period };
+    db.schedule_periods.push(created);
+    this._pushAudit(db, actor, 'CREATE_PERIOD', 'schedule_period', created.id, null, created);
+    await this._save(db);
+    return { ok: true };
+  }
+
+  async deleteSchedulePeriod(id, actor) {
+    const db = await this._load();
+    db.schedule_periods = db.schedule_periods.filter((p) => p.id !== id);
+    this._pushAudit(db, actor, 'DELETE_PERIOD', 'schedule_period', id, null, null);
+    await this._save(db);
+    return { ok: true };
+  }
+
+  async registerKioskDevice({ name, plesso_id, pin }, actor) {
+    const db = await this._load();
+    const token = 'KIOSK-' + generateQrToken().slice(4);
+    const device = {
+      id: uuid(),
+      name,
+      plesso_id,
+      device_token: token,
+      pin: String(pin || '1234'),
+      active: true,
+      created_at: new Date().toISOString()
+    };
+    db.kiosk_devices.push(device);
+    this._pushAudit(db, actor, 'REGISTER_KIOSK', 'kiosk_device', device.id, null, { name, plesso_id });
+    await this._save(db);
+    return { ...device, device_token: token };
+  }
+
+  async saveAdminProfile({ email, full_name, role, demo_pwd }, actor) {
+    const db = await this._load();
+    if (db.profiles.some((p) => p.email.toLowerCase() === email.toLowerCase())) {
+      throw new Error('Esiste già un account con questa email.');
+    }
+    const created = {
+      id: uuid(),
+      email: email.trim().toLowerCase(),
+      full_name,
+      role,
+      active: true,
+      demo_pwd: demo_pwd || 'segr1234'
+    };
+    db.profiles.push(created);
+    this._pushAudit(db, actor, 'CREATE_ADMIN_USER', 'profile', created.id, null, { email: created.email, role });
+    await this._save(db);
+    return { ok: true };
+  }
+
+  async resetDemoAdminPassword(email, newPassword) {
+    const db = await this._load();
+    const user = db.profiles.find((p) => p.email.toLowerCase() === email.trim().toLowerCase());
+    if (!user) throw new Error('Account non trovato.');
+    user.demo_pwd = newPassword;
+    this._pushAudit(db, { email: 'SUPERADMIN', role: 'SUPERADMIN' }, 'SUPERADMIN_PWD_RESET', 'profile', user.id, null, { email: user.email });
+    await this._save(db);
+    return { ok: true };
+  }
+
+  _pushAudit(db, actor, action, entityType, entityId, beforeData, afterData) {
+    db.audit_logs.push({
+      id: uuid(),
+      actor_id: actor?.id || null,
+      actor_email: actor?.email || 'system',
+      actor_role: actor?.role || 'SYSTEM',
+      action,
+      entity_type: entityType,
+      entity_id: String(entityId),
+      before_data: beforeData,
+      after_data: afterData,
+      created_at: new Date().toISOString()
+    });
+  }
+}

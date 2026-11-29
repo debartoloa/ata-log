@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+
+  <title>ATALog — Presenze Personale ATA</title>
+  <meta name="description" content="PWA gestionale per presenze, badge QR e variazioni d'orario del personale ATA scolastico.">
+  <meta name="theme-color" content="#0f2942">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="ATALog">
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./css/style.css?v=1.0.0">
+</head>
+<body>
+  <div id="app-container">
+    <!-- Banner diagnostico stato rete / errori -->
+    <div id="global-status-banner" class="status-banner hidden" role="alert">
+      <span id="global-status-text"></span>
+      <button type="button" id="global-status-retry" class="btn btn-sm btn-light hidden">Riprova</button>
+    </div>
+
+    <!-- Indicatore caricamento globale -->
+    <div id="global-loading" class="loading-overlay hidden" aria-live="polite">
+      <div class="loading-card">
+        <div class="spinner" aria-hidden="true"></div>
+        <p id="global-loading-text">Elaborazione in corso...</p>
+      </div>
+    </div>
+
+    <!-- Root dinamica della vista corrente (Login / Kiosk / Admin) -->
+    <main id="view-root" class="main-content"></main>
+
+    <!-- Modale riutilizzabile -->
+    <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-box">
+        <div class="modal-header">
+          <h2 id="modal-title">Dettaglio</h2>
+          <button type="button" id="modal-close-btn" class="btn-icon" aria-label="Chiudi">&times;</button>
+        </div>
+        <div id="modal-body" class="modal-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js?v=1.0.0"></script>
+</body>
+</html>

@@ -1,0 +1,382 @@
+/**
+ * ATALog — Motore di calcolo orario ATA (puro, senza dipendenze DOM)
+ * Regole:
+ *  - Conteggio al minuto esatto (nessun arrotondamento a scaglioni)
+ *  - Soglia di tolleranza DSGA configurabile (default 5 min): entro la soglia saldo=0
+ *  - Supporto regimi 5x7h12, 6x6h00, part-time e periodi calendario flessibili 5/6 giorni
+ *  - Pausa obbligatoria configurabile (detrazione auto 30m o timbratura QR)
+ *  - Anno Scolastico: 1° settembre – 31 agosto
+ */
+
+function parseDateUTC(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+function formatDateUTC(date) {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getIsoDayOfWeek(dateStr) {
+  const day = parseDateUTC(dateStr).getUTCDay();
+  return day === 0 ? 7 : day; // 1=Lun .. 7=Dom
+}
+
+export function getSchoolYearRange(dateStr) {
+  const [y, m] = dateStr.split('-').map(Number);
+  const startYear = m >= 9 ? y : y - 1;
+  return {
+    start: `${startYear}-09-01`,
+    end: `${startYear + 1}-08-31`,
+    label: `A.S. ${startYear}/${startYear + 1}`
+  };
+}
+
+export function getPeriodRange(mode, dateStr) {
+  const ref = parseDateUTC(dateStr);
+  if (mode === 'day') {
+    return { start: dateStr, end: dateStr, label: dateStr };
+  }
+  if (mode === 'week') {
+    const dow = getIsoDayOfWeek(dateStr);
+    const start = new Date(ref);
+    start.setUTCDate(ref.getUTCDate() - (dow - 1));
+    const end = new Date(start);
+    end.setUTCDate(start.getUTCDate() + 6);
+    return {
+      start: formatDateUTC(start),
+      end: formatDateUTC(end),
+      label: `Settimana ${formatDateUTC(start)} / ${formatDateUTC(end)}`
+    };
+  }
+  if (mode === 'month') {
+    const y = ref.getUTCFullYear();
+    const m = ref.getUTCMonth();
+    const start = new Date(Date.UTC(y, m, 1));
+    const end = new Date(Date.UTC(y, m + 1, 0));
+    return {
+      start: formatDateUTC(start),
+      end: formatDateUTC(end),
+      label: `${String(m + 1).padStart(2, '0')}/${y}`
+    };
+  }
+  return getSchoolYearRange(dateStr);
+}
+
+export function listDatesInRange(startStr, endStr) {
+  const dates = [];
+  const cur = parseDateUTC(startStr);
+  const end = parseDateUTC(endStr);
+  while (cur <= end) {
+    dates.push(formatDateUTC(cur));
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return dates;
+}
+
+export function findAbsenceForDate(employeeId, dateStr, absences = []) {
+  return absences.find(
+    (a) => a.employee_id === employeeId && dateStr >= a.start_date && dateStr <= a.end_date
+  ) || null;
+}
+
+/**
+ * Calcola i minuti dovuti nella data specifica considerando:
+ *  - eventuale giustificativo (azzera il dovuto)
+ *  - eventuali periodi calendario d'istituto flessibili (5 vs 6 giorni)
+ *  - regime individuale e proporzione part-time su 36h
+ */
+export function getExpectedDailyMinutes(employee, dateStr, absences = [], schedulePeriods = []) {
+  const absence = findAbsenceForDate(employee.id, dateStr, absences);
+  if (absence) {
+    return { expectedMinutes: 0, isWorkDay: false, absence };
+  }
+
+  const dow = getIsoDayOfWeek(dateStr);
+  const period = schedulePeriods.find((p) => dateStr >= p.start_date && dateStr <= p.end_date);
+
+  if (period) {
+    const activeDays = period.work_days_per_week === 6 ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5];
+    if (!activeDays.includes(dow)) {
+      return { expectedMinutes: 0, isWorkDay: false, absence: null };
+    }
+    const weeklyRatio = Math.min(1, Math.max(0.1, (Number(employee.weekly_hours) || 36) / 36));
+    const expectedMinutes = Math.round(period.daily_minutes * weeklyRatio);
+    return { expectedMinutes, isWorkDay: true, absence: null };
+  }
+
+  const workDays = Array.isArray(employee.work_days) && employee.work_days.length > 0
+    ? employee.work_days
+    : employee.regime_type === '6x600'
+      ? [1, 2, 3, 4, 5, 6]
+      : [1, 2, 3, 4, 5];
+
+  if (!workDays.includes(dow)) {
+    return { expectedMinutes: 0, isWorkDay: false, absence: null };
+  }
+
+  const daily = Number(employee.daily_minutes) || (employee.regime_type === '6x600' ? 360 : 432);
+  return { expectedMinutes: daily, isWorkDay: true, absence: null };
+}
+
+/**
+ * Calcola il riepilogo giornaliero di un dipendente al minuto esatto.
+ */
+export function calculateDailySummary(
+  employee,
+  dateStr,
+  allPunches = [],
+  absences = [],
+  settings = {},
+  schedulePeriods = [],
+  todayStr = dateStr
+) {
+  const tolerance = Number(settings.tolerance_minutes ?? 5);
+  const breakThreshold = Number(settings.break_threshold_minutes ?? 360);
+  const breakDuration = Number(settings.break_duration_minutes ?? 30);
+  const breakMode = settings.break_mode || 'auto_deduct';
+
+  const { expectedMinutes, isWorkDay, absence } = getExpectedDailyMinutes(
+    employee,
+    dateStr,
+    absences,
+    schedulePeriods
+  );
+
+  const dayPunches = allPunches
+    .filter((p) => p.employee_id === employee.id && p.work_date === dateStr)
+    .sort((a, b) => new Date(a.punched_at) - new Date(b.punched_at));
+
+  if (absence) {
+    return {
+      employee,
+      date: dateStr,
+      status: 'ABSENT_JUSTIFIED',
+      absence,
+      expectedMinutes: 0,
+      workedMinutes: 0,
+      breakDeductedMinutes: 0,
+      balanceMinutes: 0,
+      overtimeMinutes: 0,
+      overtimeApprovedMinutes: 0,
+      overtimePendingMinutes: 0,
+      deficitMinutes: 0,
+      punches: dayPunches,
+      firstIn: null,
+      lastOut: null,
+      tags: [],
+      hasPendingApproval: false
+    };
+  }
+
+  if (dayPunches.length === 0) {
+    const status = !isWorkDay ? 'OFF_DAY' : dateStr <= todayStr ? 'MISSING' : 'OFF_DAY';
+    return {
+      employee,
+      date: dateStr,
+      status,
+      absence: null,
+      expectedMinutes,
+      workedMinutes: 0,
+      breakDeductedMinutes: 0,
+      balanceMinutes: isWorkDay && dateStr < todayStr ? -expectedMinutes : 0,
+      overtimeMinutes: 0,
+      overtimeApprovedMinutes: 0,
+      overtimePendingMinutes: 0,
+      deficitMinutes: isWorkDay && dateStr < todayStr ? expectedMinutes : 0,
+      punches: [],
+      firstIn: null,
+      lastOut: null,
+      tags: [],
+      hasPendingApproval: false
+    };
+  }
+
+  let openIn = null;
+  let openBreak = null;
+  let grossMinutes = 0;
+  let explicitBreakMinutes = 0;
+  let firstIn = null;
+  let lastOut = null;
+
+  for (const p of dayPunches) {
+    const ts = new Date(p.punched_at).getTime();
+    if (p.direction === 'IN') {
+      if (!firstIn) firstIn = p.punched_at;
+      if (openIn === null) openIn = ts;
+    } else if (p.direction === 'OUT') {
+      lastOut = p.punched_at;
+      if (openIn !== null) {
+        grossMinutes += Math.max(0, Math.round((ts - openIn) / 60000));
+        openIn = null;
+      }
+    } else if (p.direction === 'BREAK_OUT') {
+      if (openBreak === null) openBreak = ts;
+    } else if (p.direction === 'BREAK_IN') {
+      if (openBreak !== null) {
+        explicitBreakMinutes += Math.max(0, Math.round((ts - openBreak) / 60000));
+        openBreak = null;
+      }
+    }
+  }
+
+  const isCurrentlyInside = openIn !== null;
+  let breakDeductedMinutes = explicitBreakMinutes;
+  let workedMinutes = Math.max(0, grossMinutes - explicitBreakMinutes);
+
+  if (
+    !isCurrentlyInside &&
+    breakMode === 'auto_deduct' &&
+    explicitBreakMinutes === 0 &&
+    workedMinutes > breakThreshold
+  ) {
+    breakDeductedMinutes = breakDuration;
+    workedMinutes = Math.max(0, workedMinutes - breakDuration);
+  }
+
+  const tags = [...new Set(dayPunches.map((p) => p.reason).filter((r) => r && r !== 'STANDARD'))];
+  const hasPendingApproval = dayPunches.some((p) => p.approval_status === 'PENDING');
+  const hasApprovedOvertime = dayPunches.some(
+    (p) => p.reason === 'OVERTIME' && p.approval_status === 'APPROVED'
+  );
+
+  let status = 'COMPLETED';
+  if (isCurrentlyInside) {
+    status = dateStr < todayStr ? 'ANOMALY_MISSING_OUT' : 'PRESENT';
+  }
+
+  // Calcolo saldo solo se turno chiuso (o giornata passata)
+  let balanceMinutes = 0;
+  let overtimeMinutes = 0;
+  let overtimeApprovedMinutes = 0;
+  let overtimePendingMinutes = 0;
+  let deficitMinutes = 0;
+
+  if (!isCurrentlyInside) {
+    const rawDelta = workedMinutes - expectedMinutes;
+    if (Math.abs(rawDelta) <= tolerance) {
+      balanceMinutes = 0;
+    } else {
+      balanceMinutes = rawDelta;
+      if (rawDelta > 0) {
+        overtimeMinutes = rawDelta;
+        if (hasApprovedOvertime || !hasPendingApproval) {
+          overtimeApprovedMinutes = rawDelta;
+        } else {
+          overtimePendingMinutes = rawDelta;
+        }
+      } else {
+        deficitMinutes = Math.abs(rawDelta);
+      }
+    }
+  }
+
+  return {
+    employee,
+    date: dateStr,
+    status,
+    absence: null,
+    expectedMinutes,
+    workedMinutes,
+    breakDeductedMinutes,
+    balanceMinutes,
+    overtimeMinutes,
+    overtimeApprovedMinutes,
+    overtimePendingMinutes,
+    deficitMinutes,
+    punches: dayPunches,
+    firstIn,
+    lastOut,
+    tags,
+    hasPendingApproval
+  };
+}
+
+/**
+ * Aggrega i totali su un periodo (Giorno, Settimana, Mese, Anno Scolastico)
+ */
+export function calculatePeriodAggregates(
+  employees = [],
+  punches = [],
+  absences = [],
+  settings = {},
+  schedulePeriods = [],
+  mode = 'month',
+  dateStr,
+  plessoId = 'ALL',
+  todayStr = dateStr
+) {
+  const range = getPeriodRange(mode, dateStr);
+  // Per non contare giorni futuri come assenze, tronchiamo l'aggregazione a todayStr se il periodo include il futuro
+  const effectiveEnd = range.end > todayStr && mode !== 'day' ? todayStr : range.end;
+  const dates = effectiveEnd >= range.start ? listDatesInRange(range.start, effectiveEnd) : [range.start];
+
+  const filteredEmployees = employees.filter(
+    (e) => e.active !== false && (plessoId === 'ALL' || e.plesso_id === plessoId)
+  );
+
+  const rows = filteredEmployees.map((emp) => {
+    let expectedMinutes = 0;
+    let workedMinutes = 0;
+    let balanceMinutes = 0;
+    let overtimeMinutes = 0;
+    let overtimeApprovedMinutes = 0;
+    let overtimePendingMinutes = 0;
+    let deficitMinutes = 0;
+    let presentDays = 0;
+    let justifiedAbsenceDays = 0;
+    let missingDays = 0;
+    let slippedCount = 0;
+
+    for (const d of dates) {
+      const summary = calculateDailySummary(
+        emp,
+        d,
+        punches,
+        absences,
+        settings,
+        schedulePeriods,
+        todayStr
+      );
+      expectedMinutes += summary.expectedMinutes;
+      workedMinutes += summary.workedMinutes;
+      balanceMinutes += summary.balanceMinutes;
+      overtimeMinutes += summary.overtimeMinutes;
+      overtimeApprovedMinutes += summary.overtimeApprovedMinutes;
+      overtimePendingMinutes += summary.overtimePendingMinutes;
+      deficitMinutes += summary.deficitMinutes;
+
+      if (summary.status === 'PRESENT' || summary.status === 'COMPLETED' || summary.status === 'ANOMALY_MISSING_OUT') {
+        presentDays += 1;
+      } else if (summary.status === 'ABSENT_JUSTIFIED') {
+        justifiedAbsenceDays += 1;
+      } else if (summary.status === 'MISSING') {
+        missingDays += 1;
+      }
+
+      if (summary.tags.includes('SLIPPED')) {
+        slippedCount += 1;
+      }
+    }
+
+    return {
+      employee: emp,
+      expectedMinutes,
+      workedMinutes,
+      balanceMinutes,
+      overtimeMinutes,
+      overtimeApprovedMinutes,
+      overtimePendingMinutes,
+      deficitMinutes,
+      presentDays,
+      justifiedAbsenceDays,
+      missingDays,
+      slippedCount
+    };
+  });
+
+  return { range, rows };
+}

@@ -1,0 +1,909 @@
+/**
+ * ATALog — Dashboard Amministrativa (Segreteria & DSGA)
+ */
+
+import {
+  APP_NAME,
+  APP_VERSION,
+  QUALIFICATIONS,
+  REGIMES,
+  SHIFTS,
+  PUNCH_REASONS,
+  ABSENCE_TYPES,
+  APPROVAL_STATUS,
+  DAILY_STATUS_META,
+  formatMinutes,
+  formatTimeIT,
+  formatDateIT,
+  toLocalDateStr
+} from './config.js';
+import { calculateDailySummary, calculatePeriodAggregates } from './time-engine.js';
+import { generateQrSvg } from './qr-gen.js';
+import { exportSummaryCSV, printHtmlDocument, printBadgeCards } from './export.js';
+
+export class AdminView {
+  constructor({ rootEl, repo, user, setLoading, onLogout, openModal, closeModal, onLongPressBrand }) {
+    this.rootEl = rootEl;
+    this.repo = repo;
+    this.user = user;
+    this.setLoading = setLoading;
+    this.onLogout = onLogout;
+    this.openModal = openModal;
+    this.closeModal = closeModal;
+    this.onLongPressBrand = onLongPressBrand;
+
+    this.activeTab = 'today'; // today | reports | approvals | staff | settings
+    this.selectedPlesso = 'ALL';
+    this.reportMode = 'month';
+    this.reportDate = toLocalDateStr();
+    this.bundle = null;
+  }
+
+  get isDsga() {
+    return this.user?.role === 'DSGA' || this.user?.role === 'SUPERADMIN';
+  }
+
+  async mount() {
+    await this.refreshData();
+  }
+
+  async refreshData() {
+    this.setLoading(true, 'Caricamento dati presenze...');
+    try {
+      this.bundle = await this.repo.adapter.loadAdminBundle();
+      this.render();
+    } catch (err) {
+      this.rootEl.innerHTML = `
+        <div class="container">
+          <div class="error-box">
+            <strong>Errore caricamento dati:</strong> ${err.message}
+            <div style="margin-top:10px;" class="flex-gap">
+              <button type="button" id="admin-retry-btn" class="btn btn-primary btn-sm">Riprova</button>
+              <button type="button" id="admin-logout-err" class="btn btn-outline btn-sm">Esci</button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById('admin-retry-btn')?.addEventListener('click', () => this.refreshData());
+      document.getElementById('admin-logout-err')?.addEventListener('click', () => this.onLogout());
+    } finally {
+      this.setLoading(false);
+    }
+  }
+
+  render() {
+    const { settings, punches } = this.bundle;
+    const pendingCount = punches.filter((p) => p.approval_status === 'PENDING').length;
+
+    this.rootEl.innerHTML = `
+      <header class="app-header">
+        <div class="brand-area" id="admin-brand-btn">
+          <img src="./icon-192.png" alt="ATALog" class="brand-logo">
+          <div>
+            <div class="brand-title">${APP_NAME}</div>
+            <div style="font-size:12px;opacity:.85">${settings.institute_name || 'Istituto'}</div>
+          </div>
+          <span class="version-pill">${APP_VERSION}</span>
+        </div>
+        <div class="header-actions">
+          <span class="badge ${this.isDsga ? 'badge-blue' : 'badge-neutral'}">${this.user.role}</span>
+          <button type="button" id="admin-refresh-btn" class="btn btn-sm btn-ghost-white">Aggiorna</button>
+          <button type="button" id="admin-logout-btn" class="btn btn-sm btn-ghost-white">Esci</button>
+        </div>
+      </header>
+
+      <div id="admin-tab-content" class="container main-content with-bottom-nav"></div>
+
+      <nav class="bottom-nav" aria-label="Navigazione principale">
+        <button type="button" class="nav-tab ${this.activeTab === 'today' ? 'active' : ''}" data-tab="today">
+          <span>Oggi</span>
+        </button>
+        <button type="button" class="nav-tab ${this.activeTab === 'reports' ? 'active' : ''}" data-tab="reports">
+          <span>Riepiloghi</span>
+        </button>
+        <button type="button" class="nav-tab ${this.activeTab === 'approvals' ? 'active' : ''}" data-tab="approvals">
+          <span>Validazioni ${pendingCount > 0 ? `(${pendingCount})` : ''}</span>
+        </button>
+        <button type="button" class="nav-tab ${this.activeTab === 'staff' ? 'active' : ''}" data-tab="staff">
+          <span>Personale & QR</span>
+        </button>
+        ${this.isDsga ? `<button type="button" class="nav-tab ${this.activeTab === 'settings' ? 'active' : ''}" data-tab="settings"><span>Impostazioni</span></button>` : ''}
+      </nav>
+    `;
+
+    this._attachBrandLongPress();
+    document.getElementById('admin-refresh-btn').addEventListener('click', () => this.refreshData());
+    document.getElementById('admin-logout-btn').addEventListener('click', () => this.onLogout());
+    document.querySelectorAll('.nav-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.activeTab = btn.dataset.tab;
+        this.render();
+      });
+    });
+
+    const container = document.getElementById('admin-tab-content');
+    if (this.activeTab === 'today') this._renderTodayTab(container);
+    else if (this.activeTab === 'reports') this._renderReportsTab(container);
+    else if (this.activeTab === 'approvals') this._renderApprovalsTab(container);
+    else if (this.activeTab === 'staff') this._renderStaffTab(container);
+    else if (this.activeTab === 'settings' && this.isDsga) this._renderSettingsTab(container);
+  }
+
+  _attachBrandLongPress() {
+    const el = document.getElementById('admin-brand-btn');
+    if (!el || !this.onLongPressBrand) return;
+    let timer = null;
+    const start = () => { timer = setTimeout(() => this.onLongPressBrand(), 1800); };
+    const cancel = () => { if (timer) clearTimeout(timer); };
+    el.addEventListener('mousedown', start);
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('mouseup', cancel);
+    el.addEventListener('mouseleave', cancel);
+    el.addEventListener('touchend', cancel);
+  }
+
+  _plessiMap() {
+    return Object.fromEntries((this.bundle.plessi || []).map((p) => [p.id, p]));
+  }
+
+  _plessoFilterHtml() {
+    const opts = this.bundle.plessi
+      .map((p) => `<option value="${p.id}" ${this.selectedPlesso === p.id ? 'selected' : ''}>${p.name}</option>`)
+      .join('');
+    return `<select id="plesso-filter" style="max-width:260px;">
+      <option value="ALL" ${this.selectedPlesso === 'ALL' ? 'selected' : ''}>Tutti i plessi</option>
+      ${opts}
+    </select>`;
+  }
+
+  _renderTodayTab(container) {
+    const today = toLocalDateStr();
+    const { employees, punches, absences, settings, schedulePeriods } = this.bundle;
+    const plessiMap = this._plessiMap();
+
+    const filtered = employees.filter(
+      (e) => e.active !== false && (this.selectedPlesso === 'ALL' || e.plesso_id === this.selectedPlesso)
+    );
+    const summaries = filtered.map((emp) =>
+      calculateDailySummary(emp, today, punches, absences, settings, schedulePeriods, today)
+    );
+
+    const presentCount = summaries.filter((s) => s.status === 'PRESENT' || s.status === 'COMPLETED').length;
+    const missingCount = summaries.filter((s) => s.status === 'MISSING' || s.status === 'ANOMALY_MISSING_OUT').length;
+    const justifiedCount = summaries.filter((s) => s.status === 'ABSENT_JUSTIFIED').length;
+    const overtimeCount = summaries.filter((s) => s.overtimeMinutes > 0 || s.tags.includes('OVERTIME')).length;
+
+    const rowsHtml = summaries
+      .map((s) => {
+        const meta = DAILY_STATUS_META[s.status] || DAILY_STATUS_META.OFF_DAY;
+        const absLabel = s.absence ? ` (${ABSENCE_TYPES[s.absence.type] || s.absence.type})` : '';
+        const tagsHtml = s.tags
+          .map((t) => `<span class="badge badge-${PUNCH_REASONS[t]?.color || 'neutral'}">${PUNCH_REASONS[t]?.label || t}</span>`)
+          .join(' ');
+        return `<tr>
+          <td><strong>${s.employee.last_name} ${s.employee.first_name}</strong><br><span class="text-muted">${QUALIFICATIONS[s.employee.qualification] || ''}</span></td>
+          <td>${plessiMap[s.employee.plesso_id]?.name || '-'}</td>
+          <td><span class="badge ${meta.badge}">${meta.label}${absLabel}</span> ${tagsHtml}</td>
+          <td>${formatTimeIT(s.firstIn)}</td>
+          <td>${formatTimeIT(s.lastOut)}</td>
+          <td>${formatMinutes(s.workedMinutes)} / ${formatMinutes(s.expectedMinutes)}</td>
+          <td><strong style="color:${s.balanceMinutes < 0 ? 'var(--red)' : s.balanceMinutes > 0 ? 'var(--blue)' : 'var(--green)'}">${formatMinutes(s.balanceMinutes, true)}</strong></td>
+          <td>
+            <button type="button" class="btn btn-sm btn-outline btn-manual-punch" data-emp-id="${s.employee.id}">+ Timbra</button>
+          </td>
+        </tr>`;
+      })
+      .join('');
+
+    container.innerHTML = `
+      <div class="flex-between" style="margin-bottom:14px;">
+        <h1 style="margin:0;font-size:22px;color:var(--navy);">Colpo d'occhio — ${formatDateIT(today)}</h1>
+        <div class="flex-gap">
+          ${this._plessoFilterHtml()}
+          <button type="button" id="btn-new-manual-punch" class="btn btn-primary btn-sm">+ Timbratura Manuale</button>
+          <button type="button" id="btn-new-absence" class="btn btn-outline btn-sm">+ Giustificativo</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card kpi-green"><div class="kpi-value">${presentCount}</div><div class="kpi-label">Presenti / Completati</div></div>
+        <div class="kpi-card kpi-red"><div class="kpi-value">${missingCount}</div><div class="kpi-label">Non entrati / Anomalie</div></div>
+        <div class="kpi-card"><div class="kpi-value">${justifiedCount}</div><div class="kpi-label">Assenti Giustificati</div></div>
+        <div class="kpi-card kpi-blue"><div class="kpi-value">${overtimeCount}</div><div class="kpi-label">Prolungamenti / Straord.</div></div>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Dipendente</th>
+                <th>Plesso</th>
+                <th>Stato & Causali</th>
+                <th>Ingresso</th>
+                <th>Uscita</th>
+                <th>Lavorato / Dovuto</th>
+                <th>Saldo</th>
+                <th>Azioni</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml || '<tr><td colspan="8" class="text-muted">Nessun dipendente trovato.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('plesso-filter').addEventListener('change', (e) => {
+      this.selectedPlesso = e.target.value;
+      this.render();
+    });
+    document.getElementById('btn-new-manual-punch').addEventListener('click', () => this._openManualPunchModal());
+    document.getElementById('btn-new-absence').addEventListener('click', () => this._openAbsenceModal());
+    document.querySelectorAll('.btn-manual-punch').forEach((btn) => {
+      btn.addEventListener('click', () => this._openManualPunchModal(btn.dataset.empId));
+    });
+  }
+
+  _renderReportsTab(container) {
+    const today = toLocalDateStr();
+    const { employees, punches, absences, settings, schedulePeriods } = this.bundle;
+    const plessiMap = this._plessiMap();
+    const { range, rows } = calculatePeriodAggregates(
+      employees,
+      punches,
+      absences,
+      settings,
+      schedulePeriods,
+      this.reportMode,
+      this.reportDate,
+      this.selectedPlesso,
+      today
+    );
+
+    const rowsHtml = rows
+      .map((r) => `<tr>
+        <td><strong>${r.employee.last_name} ${r.employee.first_name}</strong></td>
+        <td>${plessiMap[r.employee.plesso_id]?.name || '-'}</td>
+        <td>${r.presentDays}</td>
+        <td>${r.justifiedAbsenceDays}</td>
+        <td>${r.missingDays > 0 ? `<span class="badge badge-red">${r.missingDays}</span>` : '0'}</td>
+        <td>${formatMinutes(r.expectedMinutes)}</td>
+        <td>${formatMinutes(r.workedMinutes)}</td>
+        <td><strong style="color:${r.balanceMinutes < 0 ? 'var(--red)' : r.balanceMinutes > 0 ? 'var(--blue)' : 'var(--green)'}">${formatMinutes(r.balanceMinutes, true)}</strong></td>
+        <td>${formatMinutes(r.overtimeMinutes)} <span class="text-muted">(App: ${formatMinutes(r.overtimeApprovedMinutes)})</span></td>
+        <td>${formatMinutes(r.deficitMinutes)}</td>
+      </tr>`)
+      .join('');
+
+    container.innerHTML = `
+      <div class="flex-between" style="margin-bottom:14px;">
+        <h1 style="margin:0;font-size:22px;color:var(--navy);">Riepiloghi & Totali (${range.label})</h1>
+        <div class="flex-gap">
+          ${this._plessoFilterHtml()}
+          <select id="report-mode" style="max-width:190px;">
+            <option value="day" ${this.reportMode === 'day' ? 'selected' : ''}>Giorno</option>
+            <option value="week" ${this.reportMode === 'week' ? 'selected' : ''}>Settimana</option>
+            <option value="month" ${this.reportMode === 'month' ? 'selected' : ''}>Mese</option>
+            <option value="school_year" ${this.reportMode === 'school_year' ? 'selected' : ''}>Anno Scolastico</option>
+          </select>
+          <input type="date" id="report-date" value="${this.reportDate}" style="max-width:170px;">
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Dal ${formatDateIT(range.start)} al ${formatDateIT(range.end)}</span>
+          <div class="flex-gap">
+            <button type="button" id="btn-export-csv" class="btn btn-green btn-sm">Esporta CSV (Excel)</button>
+            <button type="button" id="btn-print-pdf" class="btn btn-primary btn-sm">Stampa / PDF</button>
+          </div>
+        </div>
+        <div class="table-wrap" id="report-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Dipendente</th>
+                <th>Plesso</th>
+                <th>Presenze (gg)</th>
+                <th>Giustif. (gg)</th>
+                <th>Assenze N.G.</th>
+                <th>Dovuto</th>
+                <th>Lavorato</th>
+                <th>Saldo</th>
+                <th>Straordinari</th>
+                <th>Debito</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('plesso-filter').addEventListener('change', (e) => {
+      this.selectedPlesso = e.target.value;
+      this.render();
+    });
+    document.getElementById('report-mode').addEventListener('change', (e) => {
+      this.reportMode = e.target.value;
+      this.render();
+    });
+    document.getElementById('report-date').addEventListener('change', (e) => {
+      this.reportDate = e.target.value || toLocalDateStr();
+      this.render();
+    });
+    document.getElementById('btn-export-csv').addEventListener('click', () => {
+      exportSummaryCSV(rows, range.label, plessiMap);
+    });
+    document.getElementById('btn-print-pdf').addEventListener('click', () => {
+      const html = document.getElementById('report-table-wrap').innerHTML;
+      printHtmlDocument(
+        `Prospetto Presenze ATA — ${this.bundle.settings.institute_name || 'Istituto'}`,
+        `Periodo: ${range.label} (${formatDateIT(range.start)} - ${formatDateIT(range.end)})`,
+        html
+      );
+    });
+  }
+
+  _renderApprovalsTab(container) {
+    const { punches, employees, auditLogs } = this.bundle;
+    const empMap = Object.fromEntries(employees.map((e) => [e.id, e]));
+    const pending = punches.filter((p) => p.approval_status === 'PENDING');
+    const recent = punches.slice(0, 40);
+
+    const pendingHtml = pending
+      .map((p) => {
+        const emp = empMap[p.employee_id];
+        return `<tr>
+          <td><strong>${emp ? `${emp.last_name} ${emp.first_name}` : p.employee_id}</strong></td>
+          <td>${formatDateIT(p.work_date)} ${formatTimeIT(p.punched_at)}</td>
+          <td><span class="badge badge-${p.direction === 'IN' ? 'green' : 'red'}">${p.direction}</span></td>
+          <td><span class="badge badge-${PUNCH_REASONS[p.reason]?.color || 'amber'}">${PUNCH_REASONS[p.reason]?.label || p.reason}</span></td>
+          <td>${p.note || '-'}</td>
+          <td class="flex-gap">
+            ${this.isDsga
+              ? `<button type="button" class="btn btn-green btn-sm btn-approve" data-id="${p.id}" data-status="APPROVED">Approva</button>
+                 <button type="button" class="btn btn-red btn-sm btn-approve" data-id="${p.id}" data-status="REJECTED">Respingi</button>`
+              : '<span class="text-muted">In attesa DSGA</span>'}
+          </td>
+        </tr>`;
+      })
+      .join('');
+
+    const recentHtml = recent
+      .map((p) => {
+        const emp = empMap[p.employee_id];
+        const st = APPROVAL_STATUS[p.approval_status] || APPROVAL_STATUS.APPROVED;
+        return `<tr>
+          <td>${emp ? `${emp.last_name} ${emp.first_name}` : p.employee_id}</td>
+          <td>${formatDateIT(p.work_date)} ${formatTimeIT(p.punched_at)}</td>
+          <td>${p.direction}</td>
+          <td>${PUNCH_REASONS[p.reason]?.label || p.reason} ${p.is_manual ? '<span class="badge badge-neutral">Manuale</span>' : ''}</td>
+          <td><span class="badge ${st.badge}">${st.label}</span></td>
+          <td>
+            <button type="button" class="btn btn-sm btn-outline btn-del-punch" data-id="${p.id}">Elimina</button>
+          </td>
+        </tr>`;
+      })
+      .join('');
+
+    const auditHtml = (auditLogs || [])
+      .slice(0, 25)
+      .map((a) => `<tr>
+        <td>${new Date(a.created_at).toLocaleString('it-IT')}</td>
+        <td>${a.actor_email} (${a.actor_role})</td>
+        <td><span class="badge badge-neutral">${a.action}</span></td>
+        <td>${a.entity_type}: <span class="mono">${a.entity_id}</span></td>
+      </tr>`)
+      .join('');
+
+    container.innerHTML = `
+      <div class="flex-between" style="margin-bottom:14px;">
+        <h1 style="margin:0;font-size:22px;color:var(--navy);">Validazioni DSGA & Rettifiche</h1>
+        <button type="button" id="btn-add-manual-2" class="btn btn-primary btn-sm">+ Inserisci Timbratura Manuale</button>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Richieste in attesa di validazione (${pending.length})</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Dipendente</th><th>Data/Ora</th><th>Tipo</th><th>Causale</th><th>Nota</th><th>Decisione</th></tr></thead>
+            <tbody>${pendingHtml || '<tr><td colspan="6" class="text-muted">Nessuna richiesta in attesa.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Ultime Timbrature Registrate</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Dipendente</th><th>Data/Ora</th><th>Direzione</th><th>Causale</th><th>Stato</th><th>Azioni</th></tr></thead>
+            <tbody>${recentHtml}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">Audit Log (Tracciamento Modifiche)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Data/Ora</th><th>Operatore</th><th>Azione</th><th>Oggetto</th></tr></thead>
+            <tbody>${auditHtml || '<tr><td colspan="4" class="text-muted">Nessun evento di audit.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btn-add-manual-2').addEventListener('click', () => this._openManualPunchModal());
+    document.querySelectorAll('.btn-approve').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        this.setLoading(true, 'Aggiornamento validazione...');
+        try {
+          await this.repo.adapter.setPunchApproval(btn.dataset.id, btn.dataset.status, '', this.user);
+          await this.refreshData();
+        } catch (err) {
+          alert(err.message);
+        } finally {
+          this.setLoading(false);
+        }
+      });
+    });
+
+    document.querySelectorAll('.btn-del-punch').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Eliminare questa timbratura? L\'operazione sarà registrata nell\'Audit Log.')) return;
+        this.setLoading(true, 'Eliminazione timbratura...');
+        try {
+          await this.repo.adapter.deletePunch(btn.dataset.id, this.user);
+          await this.refreshData();
+        } catch (err) {
+          alert(err.message);
+        } finally {
+          this.setLoading(false);
+        }
+      });
+    });
+  }
+
+  _renderStaffTab(container) {
+    const { employees, absences } = this.bundle;
+    const plessiMap = this._plessiMap();
+    const empMap = Object.fromEntries(employees.map((e) => [e.id, e]));
+
+    const rowsHtml = employees
+      .map((e) => `<tr>
+        <td><strong>${e.last_name} ${e.first_name}</strong><br><span class="text-muted">${QUALIFICATIONS[e.qualification] || e.qualification}</span></td>
+        <td>${plessiMap[e.plesso_id]?.name || '-'}</td>
+        <td>${REGIMES[e.regime_type]?.label || e.regime_type} (${e.weekly_hours}h)</td>
+        <td>${SHIFTS[e.default_shift] || e.default_shift}</td>
+        <td><span class="mono" style="font-size:12px;">${e.qr_token}</span></td>
+        <td class="flex-gap">
+          <button type="button" class="btn btn-sm btn-primary btn-show-qr" data-id="${e.id}">Badge QR</button>
+          <button type="button" class="btn btn-sm btn-outline btn-edit-emp" data-id="${e.id}">Modifica</button>
+          <button type="button" class="btn btn-sm btn-amber btn-regen-qr" data-id="${e.id}">Revoca QR</button>
+        </td>
+      </tr>`)
+      .join('');
+
+    const absHtml = absences
+      .map((a) => {
+        const emp = empMap[a.employee_id];
+        return `<tr>
+          <td>${emp ? `${emp.last_name} ${emp.first_name}` : a.employee_id}</td>
+          <td>${formatDateIT(a.start_date)} → ${formatDateIT(a.end_date)}</td>
+          <td><span class="badge badge-neutral">${ABSENCE_TYPES[a.type] || a.type}</span></td>
+          <td>${a.note || '-'}</td>
+          <td><button type="button" class="btn btn-sm btn-outline btn-del-abs" data-id="${a.id}">Rimuovi</button></td>
+        </tr>`;
+      })
+      .join('');
+
+    container.innerHTML = `
+      <div class="flex-between" style="margin-bottom:14px;">
+        <h1 style="margin:0;font-size:22px;color:var(--navy);">Personale ATA & Badge QR</h1>
+        <div class="flex-gap">
+          <button type="button" id="btn-print-all-badges" class="btn btn-outline btn-sm">Stampa Tutti i Badge</button>
+          <button type="button" id="btn-new-emp" class="btn btn-primary btn-sm">+ Nuovo Dipendente</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Dipendente</th><th>Plesso</th><th>Regime Orario</th><th>Turno</th><th>Token QR Opaco</th><th>Azioni</th></tr></thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Giustificativi & Assenze</span>
+          <button type="button" id="btn-new-abs-2" class="btn btn-primary btn-sm">+ Registra Giustificativo</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Dipendente</th><th>Periodo</th><th>Tipo</th><th>Note</th><th>Azioni</th></tr></thead>
+            <tbody>${absHtml || '<tr><td colspan="5" class="text-muted">Nessun giustificativo registrato.</td></tr>'}</tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    document.getElementById('btn-print-all-badges').addEventListener('click', () => {
+      printBadgeCards(employees, this.bundle.settings.institute_name || 'Istituto', plessiMap);
+    });
+    document.getElementById('btn-new-emp').addEventListener('click', () => this._openEmployeeModal());
+    document.getElementById('btn-new-abs-2').addEventListener('click', () => this._openAbsenceModal());
+
+    document.querySelectorAll('.btn-show-qr').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const emp = empMap[btn.dataset.id];
+        const svg = generateQrSvg(emp.qr_token, 220);
+        this.openModal(
+          `Badge QR — ${emp.last_name} ${emp.first_name}`,
+          `<div style="text-align:center;">
+            ${svg}
+            <p class="mono" style="margin-top:10px;font-size:13px;">${emp.qr_token}</p>
+            <p class="text-muted">Il QR contiene solo un token opaco univoco senza dati personali in chiaro.</p>
+            <button type="button" id="btn-print-single-badge" class="btn btn-primary" style="width:100%;">Stampa Cartellino</button>
+          </div>`,
+          () => {
+            document.getElementById('btn-print-single-badge').addEventListener('click', () => {
+              printBadgeCards([emp], this.bundle.settings.institute_name || 'Istituto', plessiMap);
+            });
+          }
+        );
+      });
+    });
+
+    document.querySelectorAll('.btn-edit-emp').forEach((btn) => {
+      btn.addEventListener('click', () => this._openEmployeeModal(empMap[btn.dataset.id]));
+    });
+
+    document.querySelectorAll('.btn-regen-qr').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Revocare il vecchio badge QR e generarne uno nuovo?')) return;
+        this.setLoading(true, 'Rigenerazione token QR...');
+        try {
+          await this.repo.adapter.regenerateQrToken(btn.dataset.id, this.user);
+          await this.refreshData();
+        } catch (err) {
+          alert(err.message);
+        } finally {
+          this.setLoading(false);
+        }
+      });
+    });
+
+    document.querySelectorAll('.btn-del-abs').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        this.setLoading(true, 'Rimozione giustificativo...');
+        try {
+          await this.repo.adapter.deleteAbsence(btn.dataset.id, this.user);
+          await this.refreshData();
+        } catch (err) {
+          alert(err.message);
+        } finally {
+          this.setLoading(false);
+        }
+      });
+    });
+  }
+
+  _renderSettingsTab(container) {
+    const { settings, plessi, schedulePeriods, kiosks, profiles } = this.bundle;
+    const plessiMap = this._plessiMap();
+
+    container.innerHTML = `
+      <h1 style="margin:0 0 14px;font-size:22px;color:var(--navy);">Impostazioni DSGA & Sicurezza</h1>
+
+      <div class="card">
+        <h3 class="card-title">Parametri Orari & Kiosk</h3>
+        <form id="settings-form">
+          <div class="form-row">
+            <div class="form-group"><label>Nome Istituto</label><input type="text" id="set-inst-name" value="${settings.institute_name || ''}" required></div>
+            <div class="form-group"><label>Tolleranza saldo (minuti)</label><input type="number" id="set-tol" min="0" max="30" value="${settings.tolerance_minutes ?? 5}"></div>
+            <div class="form-group"><label>Auto-conferma Kiosk (secondi)</label><input type="number" id="set-auto" min="0" max="15" value="${settings.kiosk_autoconfirm_seconds ?? 4}"></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Modalità Pausa Obbligatoria</label>
+              <select id="set-break-mode">
+                <option value="auto_deduct" ${settings.break_mode === 'auto_deduct' ? 'selected' : ''}>Detrazione automatica se continuativo</option>
+                <option value="qr_punch" ${settings.break_mode === 'qr_punch' ? 'selected' : ''}>Solo timbratura QR uscita/rientro pausa</option>
+              </select>
+            </div>
+            <div class="form-group"><label>Soglia pausa (minuti continuativi)</label><input type="number" id="set-break-thr" min="240" value="${settings.break_threshold_minutes ?? 360}"></div>
+            <div class="form-group"><label>Durata pausa (minuti)</label><input type="number" id="set-break-dur" min="15" max="90" value="${settings.break_duration_minutes ?? 30}"></div>
+          </div>
+          <button type="submit" class="btn btn-primary">Salva Parametri Istituto</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Plessi Scolastici</span>
+          <button type="button" id="btn-add-plesso" class="btn btn-primary btn-sm">+ Nuovo Plesso</button>
+        </div>
+        <ul>${plessi.map((p) => `<li><strong>${p.name}</strong> (${p.code}) — ${p.address || ''}</li>`).join('')}</ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Periodi Calendario Flessibili (Switch 5 / 6 giorni)</span>
+          <button type="button" id="btn-add-period" class="btn btn-primary btn-sm">+ Aggiungi Periodo</button>
+        </div>
+        <ul>${schedulePeriods.map((sp) => `<li><strong>${sp.name}</strong>: ${formatDateIT(sp.start_date)} → ${formatDateIT(sp.end_date)} (${sp.work_days_per_week} gg × ${formatMinutes(sp.daily_minutes)}) <button type="button" class="btn btn-sm btn-outline btn-del-period" data-id="${sp.id}">Elimina</button></li>`).join('') || '<li class="text-muted">Nessun periodo speciale configurato (vale il regime individuale del dipendente).</li>'}</ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Postazioni Kiosk Portineria</span>
+          <button type="button" id="btn-add-kiosk" class="btn btn-primary btn-sm">+ Registra Tablet Kiosk</button>
+        </div>
+        <ul>${kiosks.map((k) => `<li><strong>${k.name}</strong> — Plesso: ${plessiMap[k.plesso_id]?.name || '-'} ${k.device_token ? `<span class="mono">(Token: ${k.device_token})</span>` : ''}</li>`).join('')}</ul>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Utenze Segreteria & DSGA</span>
+          ${this.repo.mode === 'demo' ? '<button type="button" id="btn-add-user" class="btn btn-primary btn-sm">+ Nuova Utenza Demo</button>' : '<span class="text-muted">Su Supabase gestisci gli utenti da Authentication + profiles</span>'}
+        </div>
+        <ul>${profiles.map((pr) => `<li><strong>${pr.full_name || pr.email}</strong> — ${pr.email} <span class="badge badge-neutral">${pr.role}</span></li>`).join('')}</ul>
+      </div>
+    `;
+
+    document.getElementById('settings-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      this.setLoading(true, 'Salvataggio parametri...');
+      try {
+        await this.repo.adapter.saveSettings({
+          institute_name: document.getElementById('set-inst-name').value.trim(),
+          tolerance_minutes: Number(document.getElementById('set-tol').value),
+          kiosk_autoconfirm_seconds: Number(document.getElementById('set-auto').value),
+          break_mode: document.getElementById('set-break-mode').value,
+          break_threshold_minutes: Number(document.getElementById('set-break-thr').value),
+          break_duration_minutes: Number(document.getElementById('set-break-dur').value)
+        }, this.user);
+        await this.refreshData();
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        this.setLoading(false);
+      }
+    });
+
+    document.getElementById('btn-add-plesso').addEventListener('click', () => {
+      this.openModal('Nuovo Plesso', `<form id="plesso-form">
+        <div class="form-group"><label>Nome Plesso</label><input type="text" id="pl-name" required></div>
+        <div class="form-group"><label>Codice Breve</label><input type="text" id="pl-code" required></div>
+        <div class="form-group"><label>Indirizzo</label><input type="text" id="pl-addr"></div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Salva Plesso</button>
+      </form>`, () => {
+        document.getElementById('plesso-form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          await this.repo.adapter.savePlesso({
+            name: document.getElementById('pl-name').value.trim(),
+            code: document.getElementById('pl-code').value.trim().toUpperCase(),
+            address: document.getElementById('pl-addr').value.trim()
+          }, this.user);
+          this.closeModal();
+          await this.refreshData();
+        });
+      });
+    });
+
+    document.getElementById('btn-add-period').addEventListener('click', () => {
+      this.openModal('Nuovo Periodo Calendario Flessibile', `<form id="period-form">
+        <div class="form-group"><label>Descrizione (es. Chiusura Estiva 6 giorni)</label><input type="text" id="per-name" required></div>
+        <div class="form-row">
+          <div class="form-group"><label>Dal</label><input type="date" id="per-start" required></div>
+          <div class="form-group"><label>Al</label><input type="date" id="per-end" required></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Giorni / Settimana</label><select id="per-days"><option value="5">5 giorni (7h 12m)</option><option value="6">6 giorni (6h 00m)</option></select></div>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Salva Periodo</button>
+      </form>`, () => {
+        document.getElementById('period-form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const days = Number(document.getElementById('per-days').value);
+          await this.repo.adapter.saveSchedulePeriod({
+            name: document.getElementById('per-name').value.trim(),
+            start_date: document.getElementById('per-start').value,
+            end_date: document.getElementById('per-end').value,
+            work_days_per_week: days,
+            daily_minutes: days === 6 ? 360 : 432
+          }, this.user);
+          this.closeModal();
+          await this.refreshData();
+        });
+      });
+    });
+
+    document.querySelectorAll('.btn-del-period').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await this.repo.adapter.deleteSchedulePeriod(btn.dataset.id, this.user);
+        await this.refreshData();
+      });
+    });
+
+    document.getElementById('btn-add-kiosk').addEventListener('click', () => {
+      const pOpts = plessi.map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
+      this.openModal('Registra Tablet Kiosk', `<form id="kiosk-reg-form">
+        <div class="form-group"><label>Nome Postazione</label><input type="text" id="kr-name" placeholder="Es. Tablet Portineria Centrale" required></div>
+        <div class="form-group"><label>Plesso Associato</label><select id="kr-plesso">${pOpts}</select></div>
+        <div class="form-group"><label>PIN Uscita Kiosk (4-6 cifre)</label><input type="text" id="kr-pin" value="1234" required></div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Genera Token Dispositivo</button>
+      </form>`, () => {
+        document.getElementById('kiosk-reg-form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const dev = await this.repo.adapter.registerKioskDevice({
+            name: document.getElementById('kr-name').value.trim(),
+            plesso_id: document.getElementById('kr-plesso').value,
+            pin: document.getElementById('kr-pin').value.trim()
+          }, this.user);
+          this.openModal('Token Kiosk Generato', `
+            <p>Copia questo token per attivare il tablet in modalità Kiosk (mostrato una sola volta su Supabase):</p>
+            <div class="card mono" style="word-break:break-all;font-weight:700;">${dev.device_token}</div>
+            <button type="button" id="kr-ok" class="btn btn-primary" style="width:100%;">Ho copiato il token</button>
+          `, () => {
+            document.getElementById('kr-ok').addEventListener('click', async () => {
+              this.closeModal();
+              await this.refreshData();
+            });
+          });
+        });
+      });
+    });
+
+    document.getElementById('btn-add-user')?.addEventListener('click', () => {
+      this.openModal('Nuova Utenza Segreteria (Demo)', `<form id="user-form">
+        <div class="form-group"><label>Nome Completo</label><input type="text" id="uf-name" required></div>
+        <div class="form-group"><label>Email</label><input type="email" id="uf-email" required></div>
+        <div class="form-group"><label>Ruolo</label><select id="uf-role"><option value="SEGRETERIA">SEGRETERIA</option><option value="DSGA">DSGA</option></select></div>
+        <div class="form-group"><label>Password iniziale</label><input type="text" id="uf-pwd" value="segr1234" required></div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Crea Utenza</button>
+      </form>`, () => {
+        document.getElementById('user-form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          await this.repo.adapter.saveAdminProfile({
+            full_name: document.getElementById('uf-name').value.trim(),
+            email: document.getElementById('uf-email').value.trim(),
+            role: document.getElementById('uf-role').value,
+            demo_pwd: document.getElementById('uf-pwd').value
+          }, this.user);
+          this.closeModal();
+          await this.refreshData();
+        });
+      });
+    });
+  }
+
+  _openEmployeeModal(emp = null) {
+    const pOpts = this.bundle.plessi.map((p) => `<option value="${p.id}" ${emp?.plesso_id === p.id ? 'selected' : ''}>${p.name}</option>`).join('');
+    const qOpts = Object.entries(QUALIFICATIONS).map(([k, v]) => `<option value="${k}" ${emp?.qualification === k ? 'selected' : ''}>${v}</option>`).join('');
+    const rOpts = Object.entries(REGIMES).map(([k, v]) => `<option value="${k}" ${emp?.regime_type === k ? 'selected' : ''}>${v.label}</option>`).join('');
+    const sOpts = Object.entries(SHIFTS).map(([k, v]) => `<option value="${k}" ${emp?.default_shift === k ? 'selected' : ''}>${v}</option>`).join('');
+
+    this.openModal(emp ? 'Modifica Dipendente ATA' : 'Nuovo Dipendente ATA', `<form id="emp-form">
+      <div class="form-row">
+        <div class="form-group"><label>Cognome</label><input type="text" id="ef-last" value="${emp?.last_name || ''}" required></div>
+        <div class="form-group"><label>Nome</label><input type="text" id="ef-first" value="${emp?.first_name || ''}" required></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Qualifica</label><select id="ef-qual">${qOpts}</select></div>
+        <div class="form-group"><label>Plesso</label><select id="ef-plesso">${pOpts}</select></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Regime Orario</label><select id="ef-regime">${rOpts}</select></div>
+        <div class="form-group"><label>Ore Settimanali</label><input type="number" step="0.5" id="ef-weekly" value="${emp?.weekly_hours ?? 36}" required></div>
+        <div class="form-group"><label>Minuti Giornalieri Dovuti</label><input type="number" id="ef-daily" value="${emp?.daily_minutes ?? 432}" required></div>
+      </div>
+      <div class="form-group"><label>Turno Predefinito</label><select id="ef-shift">${sOpts}</select></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Salva Dipendente</button>
+    </form>`, () => {
+      document.getElementById('ef-regime').addEventListener('change', (e) => {
+        const spec = REGIMES[e.target.value];
+        if (spec) {
+          document.getElementById('ef-weekly').value = spec.weeklyHours;
+          document.getElementById('ef-daily').value = spec.dailyMinutes;
+        }
+      });
+      document.getElementById('emp-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const regime = document.getElementById('ef-regime').value;
+        await this.repo.adapter.saveEmployee({
+          ...(emp ? { id: emp.id } : {}),
+          last_name: document.getElementById('ef-last').value.trim(),
+          first_name: document.getElementById('ef-first').value.trim(),
+          qualification: document.getElementById('ef-qual').value,
+          plesso_id: document.getElementById('ef-plesso').value,
+          regime_type: regime,
+          weekly_hours: Number(document.getElementById('ef-weekly').value),
+          daily_minutes: Number(document.getElementById('ef-daily').value),
+          work_days: regime === '6x600' ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5],
+          default_shift: document.getElementById('ef-shift').value
+        }, this.user);
+        this.closeModal();
+        await this.refreshData();
+      });
+    });
+  }
+
+  _openManualPunchModal(preselectedEmpId = '') {
+    const empOpts = this.bundle.employees
+      .map((e) => `<option value="${e.id}" ${e.id === preselectedEmpId ? 'selected' : ''}>${e.last_name} ${e.first_name}</option>`)
+      .join('');
+    const reasonOpts = Object.entries(PUNCH_REASONS)
+      .map(([k, v]) => `<option value="${k}">${v.label}</option>`)
+      .join('');
+    const nowTime = new Date().toTimeString().slice(0, 5);
+
+    this.openModal('Timbratura / Rettifica Manuale (Audit)', `<form id="mp-form">
+      <div class="form-group"><label>Dipendente</label><select id="mp-emp">${empOpts}</select></div>
+      <div class="form-row">
+        <div class="form-group"><label>Data</label><input type="date" id="mp-date" value="${toLocalDateStr()}" required></div>
+        <div class="form-group"><label>Ora</label><input type="time" id="mp-time" value="${nowTime}" required></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Direzione</label><select id="mp-dir"><option value="IN">INGRESSO (IN)</option><option value="OUT">USCITA (OUT)</option><option value="BREAK_OUT">USCITA PAUSA</option><option value="BREAK_IN">RIENTRO PAUSA</option></select></div>
+        <div class="form-group"><label>Causale</label><select id="mp-reason">${reasonOpts}</select></div>
+      </div>
+      <div class="form-group"><label>Nota / Motivazione Rettifica</label><input type="text" id="mp-note" placeholder="Es. Timbratura dimenticata, autorizzata da DSGA" required></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Registra con Audit Log</button>
+    </form>`, () => {
+      document.getElementById('mp-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const empId = document.getElementById('mp-emp').value;
+        const emp = this.bundle.employees.find((x) => x.id === empId);
+        const dateVal = document.getElementById('mp-date').value;
+        const timeVal = document.getElementById('mp-time').value;
+        const punchedAt = new Date(`${dateVal}T${timeVal}:00`).toISOString();
+        await this.repo.adapter.saveManualPunch({
+          employee_id: empId,
+          plesso_id: emp?.plesso_id || this.bundle.plessi[0]?.id,
+          work_date: dateVal,
+          punched_at: punchedAt,
+          direction: document.getElementById('mp-dir').value,
+          reason: document.getElementById('mp-reason').value,
+          note: document.getElementById('mp-note').value.trim(),
+          approval_status: this.isDsga ? 'APPROVED' : 'PENDING'
+        }, this.user);
+        this.closeModal();
+        await this.refreshData();
+      });
+    });
+  }
+
+  _openAbsenceModal() {
+    const empOpts = this.bundle.employees.map((e) => `<option value="${e.id}">${e.last_name} ${e.first_name}</option>`).join('');
+    const typeOpts = Object.entries(ABSENCE_TYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+    const today = toLocalDateStr();
+
+    this.openModal('Registra Giustificativo / Assenza', `<form id="abs-form">
+      <div class="form-group"><label>Dipendente</label><select id="ab-emp">${empOpts}</select></div>
+      <div class="form-row">
+        <div class="form-group"><label>Dal</label><input type="date" id="ab-start" value="${today}" required></div>
+        <div class="form-group"><label>Al</label><input type="date" id="ab-end" value="${today}" required></div>
+      </div>
+      <div class="form-group"><label>Tipologia</label><select id="ab-type">${typeOpts}</select></div>
+      <div class="form-group"><label>Note</label><input type="text" id="ab-note" placeholder="Protocollo o note opzionali"></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;">Salva Giustificativo</button>
+    </form>`, () => {
+      document.getElementById('abs-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        await this.repo.adapter.saveAbsence({
+          employee_id: document.getElementById('ab-emp').value,
+          start_date: document.getElementById('ab-start').value,
+          end_date: document.getElementById('ab-end').value,
+          type: document.getElementById('ab-type').value,
+          note: document.getElementById('ab-note').value.trim()
+        }, this.user);
+        this.closeModal();
+        await this.refreshData();
+      });
+    });
+  }
+}

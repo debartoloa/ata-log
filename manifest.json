@@ -1,0 +1,57 @@
+{
+  "id": "./",
+  "name": "ATALog — Presenze Personale ATA",
+  "short_name": "ATALog",
+  "description": "PWA gestionale per presenze, timbrature QR, variazioni d'orario, giustificativi e validazioni DSGA del personale ATA scolastico.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f2942",
+  "theme_color": "#0f2942",
+  "dir": "ltr",
+  "lang": "it",
+  "categories": ["productivity", "education", "utilities"],
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "./assets/img/screenshot-mobile.png",
+      "sizes": "540x720",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "ATALog Kiosk Portineria Mobile"
+    },
+    {
+      "src": "./assets/img/screenshot-desktop.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "ATALog Dashboard Segreteria e DSGA"
+    }
+  ]
+}

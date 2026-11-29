@@ -1,0 +1,419 @@
+/**
+ * ATALog — Vista Kiosk Portineria (Tablet Chiosco)
+ */
+
+import { APP_NAME, APP_VERSION, QUALIFICATIONS, PUNCH_REASONS } from './config.js';
+import { QrScannerController } from './qr-scanner.js';
+import { enqueuePunch, getPendingPunches, flushOfflineQueue } from './offline-queue.js';
+
+function playTone(type = 'success') {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    if (type === 'success') {
+      osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+      osc.frequency.setValueAtTime(880, ctx.currentTime + 0.09);
+      gain.gain.setValueAtTime(0.18, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.3);
+    } else {
+      osc.frequency.setValueAtTime(220, ctx.currentTime);
+      gain.gain.setValueAtTime(0.2, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.36);
+    }
+  } catch {
+    // Audio non disponibile
+  }
+}
+
+export class KioskView {
+  constructor({ rootEl, repo, kioskCreds, onExitKiosk, onOpenModal, closeModal, onLongPressBrand }) {
+    this.rootEl = rootEl;
+    this.repo = repo;
+    this.kioskCreds = kioskCreds;
+    this.onExitKiosk = onExitKiosk;
+    this.onOpenModal = onOpenModal;
+    this.closeModal = closeModal;
+    this.onLongPressBrand = onLongPressBrand;
+
+    this.scanner = null;
+    this.clockTimer = null;
+    this.autoTimer = null;
+    this.wakeLock = null;
+    this.currentLookup = null;
+    this.selectedDirection = 'IN';
+    this.selectedReason = 'STANDARD';
+    this._onVisibilityChange = this._handleVisibility.bind(this);
+    this._onOnline = this._handleOnline.bind(this);
+  }
+
+  async mount() {
+    this.renderScanScreen();
+    this._startClock();
+    this._acquireWakeLock();
+    document.addEventListener('visibilitychange', this._onVisibilityChange);
+    window.addEventListener('online', this._onOnline);
+    await this._refreshQueueBadge();
+  }
+
+  unmount() {
+    if (this.clockTimer) clearInterval(this.clockTimer);
+    if (this.autoTimer) clearInterval(this.autoTimer);
+    if (this.scanner) {
+      this.scanner.stopCamera();
+      this.scanner.stopHidListener();
+    }
+    if (this.wakeLock) {
+      this.wakeLock.release().catch(() => {});
+      this.wakeLock = null;
+    }
+    document.removeEventListener('visibilitychange', this._onVisibilityChange);
+    window.removeEventListener('online', this._onOnline);
+  }
+
+  async _acquireWakeLock() {
+    if (!('wakeLock' in navigator)) return;
+    try {
+      this.wakeLock = await navigator.wakeLock.request('screen');
+    } catch {
+      // Ignorato su browser senza permesso
+    }
+  }
+
+  _handleVisibility() {
+    if (document.visibilityState === 'visible') {
+      this._acquireWakeLock();
+    }
+  }
+
+  async _handleOnline() {
+    const res = await flushOfflineQueue((item) => this.repo.adapter.kioskSubmitPunch(item));
+    await this._refreshQueueBadge();
+    if (res.synced > 0) {
+      this._showFeedback('success', `Sincronizzate ${res.synced} timbrature dalla coda offline.`);
+    }
+  }
+
+  async _refreshQueueBadge() {
+    const pending = await getPendingPunches();
+    const el = document.getElementById('kiosk-queue-badge');
+    if (el) {
+      el.textContent = pending.length > 0 ? `Coda offline: ${pending.length}` : navigator.onLine ? 'Online' : 'Offline';
+      el.className = `badge ${pending.length > 0 ? 'badge-amber' : navigator.onLine ? 'badge-green' : 'badge-red'}`;
+    }
+  }
+
+  _startClock() {
+    const tick = () => {
+      const now = new Date();
+      const clockEl = document.getElementById('kiosk-clock');
+      const dateEl = document.getElementById('kiosk-date');
+      if (clockEl) {
+        clockEl.textContent = now.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      }
+      if (dateEl) {
+        dateEl.textContent = now.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      }
+    };
+    tick();
+    this.clockTimer = setInterval(tick, 1000);
+  }
+
+  renderScanScreen() {
+    if (this.autoTimer) clearInterval(this.autoTimer);
+    this.currentLookup = null;
+
+    this.rootEl.innerHTML = `
+      <header class="app-header">
+        <div class="brand-area" id="kiosk-brand-btn">
+          <img src="./icon-192.png" alt="ATALog" class="brand-logo">
+          <div>
+            <div class="brand-title">${APP_NAME} Portineria</div>
+            <div style="font-size:12px;opacity:.85">${this.kioskCreds.plesso_name || 'Sede'}</div>
+          </div>
+          <span class="version-pill">${APP_VERSION}</span>
+        </div>
+        <div class="header-actions">
+          <span id="kiosk-queue-badge" class="badge badge-green">Online</span>
+          <button type="button" id="kiosk-exit-btn" class="btn btn-sm btn-ghost-white">Esci / Admin (PIN)</button>
+        </div>
+      </header>
+
+      <div class="kiosk-shell">
+        <div id="kiosk-feedback"></div>
+        <div class="card">
+          <div id="kiosk-clock" class="kiosk-clock">--:--:--</div>
+          <div id="kiosk-date" class="kiosk-date"></div>
+
+          <div class="kiosk-video-box">
+            <video id="kiosk-video" playsinline muted></video>
+          </div>
+          <div id="kiosk-cam-status" class="text-muted" style="text-align:center;margin-bottom:12px;">
+            Inizializzazione lettore QR...
+          </div>
+
+          <div class="flex-between">
+            <button type="button" id="kiosk-retry-cam" class="btn btn-outline btn-sm">Riavvia Fotocamera</button>
+            <form id="kiosk-manual-qr-form" class="flex-gap" style="flex:1;max-width:360px;">
+              <input type="text" id="kiosk-manual-qr-input" placeholder="Codice badge manuale o scanner USB..." autocomplete="off">
+              <button type="submit" class="btn btn-primary btn-sm">Leggi</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this._attachBrandLongPress();
+    document.getElementById('kiosk-exit-btn').addEventListener('click', () => this._promptExitPin());
+    document.getElementById('kiosk-manual-qr-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = document.getElementById('kiosk-manual-qr-input').value.trim();
+      if (val) this._handleQrScanned(val);
+    });
+
+    if (this.scanner) {
+      this.scanner.stopCamera();
+      this.scanner.stopHidListener();
+    }
+    this.scanner = new QrScannerController({
+      onScan: (token) => this._handleQrScanned(token),
+      onStatus: (state, msg) => {
+        const el = document.getElementById('kiosk-cam-status');
+        if (el) {
+          el.textContent = msg;
+          el.className = state === 'error' ? 'error-box' : 'text-muted';
+        }
+      }
+    });
+    this.scanner.startHidListener();
+    const videoEl = document.getElementById('kiosk-video');
+    this.scanner.startCamera(videoEl);
+    document.getElementById('kiosk-retry-cam').addEventListener('click', () => {
+      this.scanner.stopCamera();
+      this.scanner.startCamera(videoEl);
+    });
+    this._refreshQueueBadge();
+  }
+
+  _attachBrandLongPress() {
+    const el = document.getElementById('kiosk-brand-btn');
+    if (!el || !this.onLongPressBrand) return;
+    let timer = null;
+    const start = () => { timer = setTimeout(() => this.onLongPressBrand(), 1800); };
+    const cancel = () => { if (timer) clearTimeout(timer); };
+    el.addEventListener('mousedown', start);
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('mouseup', cancel);
+    el.addEventListener('mouseleave', cancel);
+    el.addEventListener('touchend', cancel);
+  }
+
+  async _handleQrScanned(qrToken) {
+    const fb = document.getElementById('kiosk-feedback');
+    if (fb) fb.innerHTML = '<div class="card">Verifica badge in corso...</div>';
+
+    try {
+      const lookup = await this.repo.adapter.kioskLookupBadge(this.kioskCreds.device_token, qrToken);
+      playTone('success');
+      this.currentLookup = { ...lookup, qr_token: qrToken };
+      this._renderConfirmScreen();
+    } catch (err) {
+      playTone('error');
+      this._showFeedback('error', err.message || 'Badge non riconosciuto.');
+    }
+  }
+
+  _renderConfirmScreen() {
+    if (this.scanner) this.scanner.stopCamera();
+    const { employee, last_direction_today, autoconfirm_seconds } = this.currentLookup;
+    const isInside = last_direction_today === 'IN' || last_direction_today === 'BREAK_IN';
+    this.selectedDirection = isInside ? 'OUT' : 'IN';
+    this.selectedReason = 'STANDARD';
+
+    const mainBtnClass = this.selectedDirection === 'IN' ? 'btn-green' : 'btn-red';
+    const mainBtnLabel = this.selectedDirection === 'IN' ? 'CONFERMA INGRESSO' : 'CONFERMA USCITA';
+    const statusText = isInside ? 'Attualmente IN SERVIZIO' : 'Attualmente FUORI SERVIZIO';
+
+    this.rootEl.innerHTML = `
+      <header class="app-header">
+        <div class="brand-area">
+          <img src="./icon-192.png" alt="ATALog" class="brand-logo">
+          <div class="brand-title">${APP_NAME} — Conferma</div>
+        </div>
+        <button type="button" id="kiosk-cancel-btn" class="btn btn-sm btn-ghost-white">Annulla</button>
+      </header>
+
+      <div class="kiosk-shell">
+        <div class="card">
+          <div class="flex-between">
+            <div>
+              <h2 style="margin:0;color:var(--navy);font-size:24px;">${employee.last_name} ${employee.first_name}</h2>
+              <p class="text-muted" style="margin:4px 0 0;">${QUALIFICATIONS[employee.qualification] || employee.qualification}</p>
+            </div>
+            <span class="badge ${isInside ? 'badge-green' : 'badge-neutral'}" style="font-size:14px;padding:6px 12px;">${statusText}</span>
+          </div>
+
+          <div id="kiosk-countdown-wrap" class="${autoconfirm_seconds > 0 ? '' : 'hidden'}">
+            <div class="countdown-bar"><div id="kiosk-countdown-fill" class="countdown-fill" style="width:100%"></div></div>
+            <div id="kiosk-countdown-label" class="text-muted" style="text-align:center;">Auto-conferma tra ${autoconfirm_seconds}s (tocca una variazione per fermare)</div>
+          </div>
+
+          <div style="margin-top:14px;">
+            <button type="button" id="kiosk-main-submit" class="btn ${mainBtnClass} btn-xl" style="width:100%;">
+              ${mainBtnLabel}
+            </button>
+          </div>
+
+          <h3 style="margin:18px 0 8px;font-size:14px;color:var(--text-muted);text-transform:uppercase;">Oppure seleziona una variazione / causale</h3>
+          <div class="kiosk-actions-grid">
+            <button type="button" class="btn btn-amber btn-lg kiosk-var-btn" data-dir="${this.selectedDirection}" data-reason="SLIPPED">Orario Scivolato</button>
+            <button type="button" class="btn btn-blue btn-lg kiosk-var-btn" data-dir="OUT" data-reason="OVERTIME">Prolungamento / Straordinario</button>
+            <button type="button" class="btn btn-amber btn-lg kiosk-var-btn" data-dir="IN" data-reason="LATE_IN">Ingresso Posticipato</button>
+            <button type="button" class="btn btn-amber btn-lg kiosk-var-btn" data-dir="OUT" data-reason="EARLY_OUT">Uscita Anticipata / Permesso</button>
+            <button type="button" class="btn btn-light btn-lg kiosk-var-btn" data-dir="${last_direction_today === 'BREAK_OUT' ? 'BREAK_IN' : 'BREAK_OUT'}" data-reason="BREAK">${last_direction_today === 'BREAK_OUT' ? 'Rientro Pausa' : 'Uscita Pausa'}</button>
+            <button type="button" class="btn btn-blue btn-lg kiosk-var-btn" data-dir="${this.selectedDirection}" data-reason="EXTERNAL_SERVICE">Servizio Esterno / Altro Plesso</button>
+          </div>
+
+          <div class="form-group" style="margin-top:16px;">
+            <label for="kiosk-note-input">Nota rapida (opzionale)</label>
+            <input type="text" id="kiosk-note-input" placeholder="Es. Sostituzione collega, visita medica, plesso Nord...">
+          </div>
+
+          <div class="flex-between">
+            <button type="button" id="kiosk-cancel-btn-2" class="btn btn-outline">Annulla e torna allo scanner</button>
+            <span id="kiosk-selected-badge" class="badge badge-green">Azione: ${mainBtnLabel} (${PUNCH_REASONS[this.selectedReason].label})</span>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const stopCountdown = () => {
+      if (this.autoTimer) {
+        clearInterval(this.autoTimer);
+        this.autoTimer = null;
+      }
+      const wrap = document.getElementById('kiosk-countdown-wrap');
+      if (wrap) wrap.classList.add('hidden');
+    };
+
+    document.getElementById('kiosk-cancel-btn').addEventListener('click', () => this.renderScanScreen());
+    document.getElementById('kiosk-cancel-btn-2').addEventListener('click', () => this.renderScanScreen());
+    document.getElementById('kiosk-note-input').addEventListener('focus', stopCountdown);
+
+    document.getElementById('kiosk-main-submit').addEventListener('click', () => {
+      stopCountdown();
+      this._submitPunch();
+    });
+
+    document.querySelectorAll('.kiosk-var-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        stopCountdown();
+        this.selectedDirection = btn.dataset.dir;
+        this.selectedReason = btn.dataset.reason;
+        this._submitPunch();
+      });
+    });
+
+    if (autoconfirm_seconds > 0) {
+      const totalMs = autoconfirm_seconds * 1000;
+      const startTs = Date.now();
+      this.autoTimer = setInterval(() => {
+        const elapsed = Date.now() - startTs;
+        const left = Math.max(0, totalMs - elapsed);
+        const pct = (left / totalMs) * 100;
+        const fill = document.getElementById('kiosk-countdown-fill');
+        const lbl = document.getElementById('kiosk-countdown-label');
+        if (fill) fill.style.width = `${pct}%`;
+        if (lbl) lbl.textContent = `Auto-conferma tra ${Math.ceil(left / 1000)}s (tocca una variazione per fermare)`;
+        if (left <= 0) {
+          stopCountdown();
+          this._submitPunch();
+        }
+      }, 100);
+    }
+  }
+
+  async _submitPunch() {
+    const note = document.getElementById('kiosk-note-input')?.value?.trim() || '';
+    const payload = {
+      device_token: this.kioskCreds.device_token,
+      client_event_id: crypto.randomUUID(),
+      qr_token: this.currentLookup.qr_token,
+      direction: this.selectedDirection,
+      reason: this.selectedReason,
+      note,
+      punched_at: new Date().toISOString()
+    };
+
+    const empName = `${this.currentLookup.employee.last_name} ${this.currentLookup.employee.first_name}`;
+    const reasonLabel = PUNCH_REASONS[this.selectedReason]?.label || this.selectedReason;
+
+    try {
+      if (!navigator.onLine) {
+        throw new Error('OFFLINE');
+      }
+      await this.repo.adapter.kioskSubmitPunch(payload);
+      playTone('success');
+      this.renderScanScreen();
+      this._showFeedback('success', `Timbratura registrata per ${empName} (${this.selectedDirection} • ${reasonLabel}).`);
+    } catch (err) {
+      // Salva in coda offline su IndexedDB in caso di assenza rete o timeout
+      await enqueuePunch(payload);
+      await this._refreshQueueBadge();
+      playTone('success');
+      this.renderScanScreen();
+      this._showFeedback(
+        'success',
+        `Rete assente (${err.message}). Timbratura di ${empName} salvata in coda offline su IndexedDB e verrà sincronizzata automaticamente.`
+      );
+    }
+  }
+
+  _showFeedback(type, message) {
+    const el = document.getElementById('kiosk-feedback');
+    if (!el) return;
+    el.innerHTML = `<div class="${type === 'error' ? 'error-box' : 'success-box'}">${message}</div>`;
+    setTimeout(() => {
+      if (el) el.innerHTML = '';
+    }, 6000);
+  }
+
+  _promptExitPin() {
+    this.onOpenModal(
+      'Sblocco Postazione Kiosk',
+      `<form id="kiosk-pin-form">
+        <p class="text-muted">Inserisci il PIN amministrativo del tablet per uscire dalla modalità Kiosk.</p>
+        <div class="form-group">
+          <label for="kiosk-pin-input">PIN Amministrativo</label>
+          <input type="password" id="kiosk-pin-input" inputmode="numeric" required autofocus>
+        </div>
+        <div id="kiosk-pin-error"></div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Sblocca e torna al Login</button>
+      </form>`,
+      () => {
+        document.getElementById('kiosk-pin-form').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const pin = document.getElementById('kiosk-pin-input').value.trim();
+          const errEl = document.getElementById('kiosk-pin-error');
+          try {
+            const ok = await this.repo.adapter.kioskVerifyPin(this.kioskCreds.device_token, pin);
+            if (!ok) {
+              errEl.innerHTML = '<div class="error-box">PIN errato.</div>';
+              return;
+            }
+            this.closeModal();
+            this.onExitKiosk();
+          } catch (err) {
+            errEl.innerHTML = `<div class="error-box">${err.message}</div>`;
+          }
+        });
+      }
+    );
+  }
+}
