@@ -83,16 +83,28 @@ export function findAbsenceForDate(employeeId, dateStr, absences = []) {
   ) || null;
 }
 
+export function isContractActiveOnDate(employee, dateStr) {
+  if (!employee) return false;
+  if (employee.contract_start && dateStr < employee.contract_start) return false;
+  if (employee.contract_end && dateStr > employee.contract_end) return false;
+  return true;
+}
+
 /**
  * Calcola i minuti dovuti nella data specifica considerando:
+ *  - validità del contratto (es. supplenze 30/06, 31/08 o brevi)
  *  - eventuale giustificativo (azzera il dovuto)
  *  - eventuali periodi calendario d'istituto flessibili (5 vs 6 giorni)
  *  - regime individuale e proporzione part-time su 36h
  */
 export function getExpectedDailyMinutes(employee, dateStr, absences = [], schedulePeriods = []) {
+  if (!isContractActiveOnDate(employee, dateStr)) {
+    return { expectedMinutes: 0, isWorkDay: false, absence: null, outOfContract: true };
+  }
+
   const absence = findAbsenceForDate(employee.id, dateStr, absences);
   if (absence) {
-    return { expectedMinutes: 0, isWorkDay: false, absence };
+    return { expectedMinutes: 0, isWorkDay: false, absence, outOfContract: false };
   }
 
   const dow = getIsoDayOfWeek(dateStr);
@@ -101,11 +113,11 @@ export function getExpectedDailyMinutes(employee, dateStr, absences = [], schedu
   if (period) {
     const activeDays = period.work_days_per_week === 6 ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5];
     if (!activeDays.includes(dow)) {
-      return { expectedMinutes: 0, isWorkDay: false, absence: null };
+      return { expectedMinutes: 0, isWorkDay: false, absence: null, outOfContract: false };
     }
     const weeklyRatio = Math.min(1, Math.max(0.1, (Number(employee.weekly_hours) || 36) / 36));
     const expectedMinutes = Math.round(period.daily_minutes * weeklyRatio);
-    return { expectedMinutes, isWorkDay: true, absence: null };
+    return { expectedMinutes, isWorkDay: true, absence: null, outOfContract: false };
   }
 
   const workDays = Array.isArray(employee.work_days) && employee.work_days.length > 0
@@ -115,11 +127,11 @@ export function getExpectedDailyMinutes(employee, dateStr, absences = [], schedu
       : [1, 2, 3, 4, 5];
 
   if (!workDays.includes(dow)) {
-    return { expectedMinutes: 0, isWorkDay: false, absence: null };
+    return { expectedMinutes: 0, isWorkDay: false, absence: null, outOfContract: false };
   }
 
   const daily = Number(employee.daily_minutes) || (employee.regime_type === '6x600' ? 360 : 432);
-  return { expectedMinutes: daily, isWorkDay: true, absence: null };
+  return { expectedMinutes: daily, isWorkDay: true, absence: null, outOfContract: false };
 }
 
 /**
@@ -139,7 +151,7 @@ export function calculateDailySummary(
   const breakDuration = Number(settings.break_duration_minutes ?? 30);
   const breakMode = settings.break_mode || 'auto_deduct';
 
-  const { expectedMinutes, isWorkDay, absence } = getExpectedDailyMinutes(
+  const { expectedMinutes, isWorkDay, absence, outOfContract } = getExpectedDailyMinutes(
     employee,
     dateStr,
     absences,
@@ -173,11 +185,12 @@ export function calculateDailySummary(
   }
 
   if (dayPunches.length === 0) {
-    const status = !isWorkDay ? 'OFF_DAY' : dateStr <= todayStr ? 'MISSING' : 'OFF_DAY';
+    const status = outOfContract || !isWorkDay ? 'OFF_DAY' : dateStr <= todayStr ? 'MISSING' : 'OFF_DAY';
     return {
       employee,
       date: dateStr,
       status,
+      outOfContract: Boolean(outOfContract),
       absence: null,
       expectedMinutes,
       workedMinutes: 0,

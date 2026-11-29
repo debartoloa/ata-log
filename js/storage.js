@@ -1,14 +1,15 @@
 /**
  * ATALog — LocalDemoAdapter (IndexedDB)
  * Consente l'uso completo offline-ready / dimostrativo della PWA senza configurare Supabase.
- * Seed iniziale con istituto demo, 2 plessi, 8 dipendenti ATA, timbrature, giustificativi e Kiosk.
+ * Seed v2: IIS Mattei-Garibaldi-Alfano e L.S. Mormanno (4 plessi, 12 ATA, contratti TD/TI).
  */
 
-import { toLocalDateStr } from './config.js';
+import { toLocalDateStr, formatDateIT } from './config.js';
 
 const DEMO_DB_NAME = 'atalog_demo_db';
 const DEMO_DB_VERSION = 1;
 const STORE_STATE = 'state';
+const SEED_VERSION = 2;
 
 function uuid() {
   if (crypto.randomUUID) return crypto.randomUUID();
@@ -36,139 +37,81 @@ function isoAtToday(hour, minute) {
   return d.toISOString();
 }
 
+function makeEmp({
+  id,
+  first_name,
+  last_name,
+  qualification = 'COLLABORATORE_SCOLASTICO',
+  plesso_id,
+  regime_type = '5x712',
+  weekly_hours = 36,
+  daily_minutes = 432,
+  work_days = [1, 2, 3, 4, 5],
+  default_shift = 'MATTINA',
+  contract_type = 'TI',
+  contract_start = null,
+  contract_end = null,
+  qr_token
+}) {
+  return {
+    id,
+    first_name,
+    last_name,
+    qualification,
+    plesso_id,
+    regime_type,
+    weekly_hours,
+    daily_minutes,
+    work_days,
+    default_shift,
+    contract_type,
+    contract_start,
+    contract_end,
+    qr_token,
+    qr_issued_at: new Date().toISOString(),
+    active: true
+  };
+}
+
 function createInitialSeed() {
   const today = toLocalDateStr();
-  const plessoCentraleId = 'plesso-centrale-001';
-  const plessoSuccursaleId = 'plesso-succursale-002';
+  const pMattei = 'plesso-mattei';
+  const pAlfano = 'plesso-alfano';
+  const pGaribaldi = 'plesso-garibaldi';
+  const pMormanno = 'plesso-mormanno';
 
   const employees = [
-    {
-      id: 'emp-1',
-      first_name: 'Maria',
-      last_name: 'Rossi',
-      qualification: 'COLLABORATORE_SCOLASTICO',
-      plesso_id: plessoCentraleId,
-      regime_type: '5x712',
-      weekly_hours: 36,
-      daily_minutes: 432,
-      work_days: [1, 2, 3, 4, 5],
-      default_shift: 'MATTINA',
-      qr_token: 'ATA-DEMO-0001-MARIA',
-      qr_issued_at: new Date().toISOString(),
-      active: true
-    },
-    {
-      id: 'emp-2',
-      first_name: 'Giuseppe',
-      last_name: 'Bianchi',
-      qualification: 'COLLABORATORE_SCOLASTICO',
-      plesso_id: plessoCentraleId,
-      regime_type: '6x600',
-      weekly_hours: 36,
-      daily_minutes: 360,
-      work_days: [1, 2, 3, 4, 5, 6],
-      default_shift: 'MATTINA',
-      qr_token: 'ATA-DEMO-0002-GIUSEPPE',
-      qr_issued_at: new Date().toISOString(),
-      active: true
-    },
-    {
-      id: 'emp-3',
-      first_name: 'Elena',
-      last_name: 'Conti',
-      qualification: 'ASSISTENTE_AMMINISTRATIVO',
-      plesso_id: plessoCentraleId,
-      regime_type: '5x712',
-      weekly_hours: 36,
-      daily_minutes: 432,
-      work_days: [1, 2, 3, 4, 5],
-      default_shift: 'MATTINA',
-      qr_token: 'ATA-DEMO-0003-ELENA',
-      qr_issued_at: new Date().toISOString(),
-      active: true
-    },
-    {
-      id: 'emp-4',
-      first_name: 'Luca',
-      last_name: 'Ferrari',
+    makeEmp({
+      id: 'emp-debartolo',
+      first_name: 'Angelo',
+      last_name: 'De Bartolo',
       qualification: 'ASSISTENTE_TECNICO',
-      plesso_id: plessoCentraleId,
-      regime_type: '5x712',
-      weekly_hours: 36,
-      daily_minutes: 432,
-      work_days: [1, 2, 3, 4, 5],
-      default_shift: 'POMERIGGIO',
-      qr_token: 'ATA-DEMO-0004-LUCA',
-      qr_issued_at: new Date().toISOString(),
-      active: true
-    },
-    {
-      id: 'emp-5',
-      first_name: 'Anna',
-      last_name: 'Esposito',
-      qualification: 'COLLABORATORE_SCOLASTICO',
-      plesso_id: plessoSuccursaleId,
-      regime_type: '6x600',
-      weekly_hours: 36,
-      daily_minutes: 360,
-      work_days: [1, 2, 3, 4, 5, 6],
-      default_shift: 'MATTINA',
-      qr_token: 'ATA-DEMO-0005-ANNA',
-      qr_issued_at: new Date().toISOString(),
-      active: true
-    },
-    {
-      id: 'emp-6',
-      first_name: 'Marco',
-      last_name: 'Ricci',
-      qualification: 'COLLABORATORE_SCOLASTICO',
-      plesso_id: plessoSuccursaleId,
-      regime_type: 'custom',
-      weekly_hours: 18,
-      daily_minutes: 216,
-      work_days: [1, 2, 3, 4, 5],
-      default_shift: 'MATTINA',
-      qr_token: 'ATA-DEMO-0006-MARCO',
-      qr_issued_at: new Date().toISOString(),
-      active: true
-    }
+      plesso_id: pMattei,
+      contract_type: 'TD_3006',
+      contract_start: '2026-09-01',
+      contract_end: '2027-06-30',
+      qr_token: 'ATA-MATTEI-DEBARTOLO'
+    }),
+    makeEmp({ id: 'emp-pittari', first_name: 'Domenico', last_name: 'Pittari', plesso_id: pMattei, qr_token: 'ATA-MATTEI-PITTARI' }),
+    makeEmp({ id: 'emp-fittipaldi', first_name: 'Giuseppina', last_name: 'Fittipaldi', qualification: 'ASSISTENTE_AMMINISTRATIVO', plesso_id: pMattei, qr_token: 'ATA-MATTEI-FITTIPALDI' }),
+    makeEmp({ id: 'emp-martire', first_name: 'Lucia', last_name: 'Martire', qualification: 'ASSISTENTE_AMMINISTRATIVO', plesso_id: pMattei, qr_token: 'ATA-MATTEI-MARTIRE' }),
+    makeEmp({ id: 'emp-debarti', first_name: 'Isabella', last_name: 'De Barti', plesso_id: pMattei, qr_token: 'ATA-MATTEI-DEBARTI' }),
+    makeEmp({ id: 'emp-mele', first_name: 'Nicolino', last_name: 'Mele', plesso_id: pMattei, regime_type: '6x600', daily_minutes: 360, work_days: [1, 2, 3, 4, 5, 6], qr_token: 'ATA-MATTEI-MELE' }),
+    makeEmp({ id: 'emp-stamato', first_name: 'Massimo', last_name: 'Stamato', plesso_id: pMattei, default_shift: 'POMERIGGIO', qr_token: 'ATA-MATTEI-STAMATO' }),
+    makeEmp({ id: 'emp-buccino', first_name: 'Teresa', last_name: 'Buccino', plesso_id: pMattei, qr_token: 'ATA-MATTEI-BUCCINO' }),
+    makeEmp({ id: 'emp-grosso', first_name: 'Lina', last_name: 'Grosso', plesso_id: pMattei, qr_token: 'ATA-MATTEI-GROSSO' }),
+    makeEmp({ id: 'emp-valicenti', first_name: 'Maria', last_name: 'Valicenti', plesso_id: pAlfano, qr_token: 'ATA-ALFANO-VALICENTI' }),
+    makeEmp({ id: 'emp-vico', first_name: 'Aldo', last_name: 'Vico', plesso_id: pGaribaldi, qr_token: 'ATA-GARIBALDI-VICO' }),
+    makeEmp({ id: 'emp-frega', first_name: 'Gabriele', last_name: 'Frega', plesso_id: pMormanno, qr_token: 'ATA-MORMANNO-FREGA' })
   ];
 
   const punches = [
     {
       id: uuid(),
       client_event_id: uuid(),
-      employee_id: 'emp-1',
-      plesso_id: plessoCentraleId,
-      kiosk_device_id: 'kiosk-demo-1',
-      punched_at: isoAtToday(7, 30),
-      work_date: today,
-      direction: 'IN',
-      reason: 'STANDARD',
-      note: '',
-      approval_status: 'APPROVED',
-      is_manual: false
-    },
-    {
-      id: uuid(),
-      client_event_id: uuid(),
-      employee_id: 'emp-2',
-      plesso_id: plessoCentraleId,
-      kiosk_device_id: 'kiosk-demo-1',
-      punched_at: isoAtToday(8, 30),
-      work_date: today,
-      direction: 'IN',
-      reason: 'SLIPPED',
-      note: 'Apertura laboratorio su richiesta DSGA',
-      approval_status: 'PENDING',
-      is_manual: false
-    },
-    {
-      id: uuid(),
-      client_event_id: uuid(),
-      employee_id: 'emp-3',
-      plesso_id: plessoCentraleId,
-      kiosk_device_id: 'kiosk-demo-1',
+      employee_id: 'emp-debartolo',
+      plesso_id: pMattei,
+      kiosk_device_id: 'kiosk-mattei',
       punched_at: isoAtToday(7, 45),
       work_date: today,
       direction: 'IN',
@@ -180,15 +123,57 @@ function createInitialSeed() {
     {
       id: uuid(),
       client_event_id: uuid(),
-      employee_id: 'emp-3',
-      plesso_id: plessoCentraleId,
-      kiosk_device_id: 'kiosk-demo-1',
-      punched_at: isoAtToday(15, 35),
+      employee_id: 'emp-pittari',
+      plesso_id: pMattei,
+      kiosk_device_id: 'kiosk-mattei',
+      punched_at: isoAtToday(8, 30),
+      work_date: today,
+      direction: 'IN',
+      reason: 'SLIPPED',
+      note: 'Apertura laboratori su disposizione DSGA',
+      approval_status: 'PENDING',
+      is_manual: false
+    },
+    {
+      id: uuid(),
+      client_event_id: uuid(),
+      employee_id: 'emp-fittipaldi',
+      plesso_id: pMattei,
+      kiosk_device_id: 'kiosk-mattei',
+      punched_at: isoAtToday(7, 40),
+      work_date: today,
+      direction: 'IN',
+      reason: 'STANDARD',
+      note: '',
+      approval_status: 'APPROVED',
+      is_manual: false
+    },
+    {
+      id: uuid(),
+      client_event_id: uuid(),
+      employee_id: 'emp-fittipaldi',
+      plesso_id: pMattei,
+      kiosk_device_id: 'kiosk-mattei',
+      punched_at: isoAtToday(15, 45),
       work_date: today,
       direction: 'OUT',
       reason: 'OVERTIME',
-      note: 'Chiusura graduatorie ATA',
+      note: 'Pratiche supplenze ATA',
       approval_status: 'PENDING',
+      is_manual: false
+    },
+    {
+      id: uuid(),
+      client_event_id: uuid(),
+      employee_id: 'emp-valicenti',
+      plesso_id: pAlfano,
+      kiosk_device_id: 'kiosk-alfano',
+      punched_at: isoAtToday(7, 50),
+      work_date: today,
+      direction: 'IN',
+      reason: 'STANDARD',
+      note: '',
+      approval_status: 'APPROVED',
       is_manual: false
     }
   ];
@@ -196,47 +181,45 @@ function createInitialSeed() {
   const absences = [
     {
       id: uuid(),
-      employee_id: 'emp-5',
+      employee_id: 'emp-buccino',
       start_date: today,
       end_date: today,
       type: 'FERIE',
-      note: 'Ferie programmate',
+      note: 'Ferie autorizzate',
       created_at: new Date().toISOString()
     }
   ];
 
   return {
+    seed_version: SEED_VERSION,
     institute_settings: {
       id: 1,
-      institute_name: 'I.C. "Alessandro Volta" (Demo)',
+      institute_name: 'IIS Mattei-Garibaldi-Alfano e L.S. Mormanno',
       tolerance_minutes: 5,
       break_threshold_minutes: 360,
       break_duration_minutes: 30,
       break_mode: 'auto_deduct',
-      kiosk_autoconfirm_seconds: 4,
+      kiosk_autoconfirm_seconds: 60,
       school_year_start_month: 9,
       default_regime: '5x712'
     },
     plessi: [
-      { id: plessoCentraleId, name: 'Sede Centrale', code: 'CENTRALE', address: 'Via Roma 1', active: true },
-      { id: plessoSuccursaleId, name: 'Plesso Succursale Nord', code: 'NORD', address: 'Via Dante 18', active: true }
+      { id: pMattei, name: 'Sede Principale Mattei', code: 'MATTEI', address: 'Via delle Querce', active: true },
+      { id: pAlfano, name: 'Liceo Artistico Alfano', code: 'ALFANO', address: 'Via Polisportivo, 20', active: true },
+      { id: pGaribaldi, name: 'Liceo Classico Garibaldi', code: 'GARIBALDI', address: 'Via Roma', active: true },
+      { id: pMormanno, name: 'Liceo Scientifico Mormanno', code: 'MORMANNO', address: 'via J.F.Kennedy', active: true }
     ],
     schedule_periods: [],
     profiles: [
-      { id: 'user-dsga', email: 'dsga@scuola.edu.it', full_name: 'Dott.ssa Laura Verdi (DSGA)', role: 'DSGA', active: true, demo_pwd: 'dsga1234' },
+      { id: 'user-dsga', email: 'dsga@scuola.edu.it', full_name: 'Dott.ssa Di Buono Maria (DSGA)', role: 'DSGA', active: true, demo_pwd: 'dsga1234' },
       { id: 'user-segr', email: 'segreteria@scuola.edu.it', full_name: 'Ufficio Segreteria ATA', role: 'SEGRETERIA', active: true, demo_pwd: 'segr1234' }
     ],
     employees,
     kiosk_devices: [
-      {
-        id: 'kiosk-demo-1',
-        name: 'Tablet Portineria Centrale',
-        plesso_id: plessoCentraleId,
-        device_token: 'KIOSK-DEMO-CENTRALE',
-        pin: '1234',
-        active: true,
-        last_seen_at: new Date().toISOString()
-      }
+      { id: 'kiosk-mattei', name: 'Portineria Sede Principale Mattei', plesso_id: pMattei, device_token: 'KIOSK-MATTEI-01', pin: '1234', active: true, last_seen_at: new Date().toISOString() },
+      { id: 'kiosk-alfano', name: 'Portineria Liceo Artistico Alfano', plesso_id: pAlfano, device_token: 'KIOSK-ALFANO-01', pin: '1234', active: true, last_seen_at: new Date().toISOString() },
+      { id: 'kiosk-garibaldi', name: 'Portineria Liceo Classico Garibaldi', plesso_id: pGaribaldi, device_token: 'KIOSK-GARIBALDI-01', pin: '1234', active: true, last_seen_at: new Date().toISOString() },
+      { id: 'kiosk-mormanno', name: 'Portineria L.S. Mormanno', plesso_id: pMormanno, device_token: 'KIOSK-MORMANNO-01', pin: '1234', active: true, last_seen_at: new Date().toISOString() }
     ],
     punches,
     absences,
@@ -247,9 +230,9 @@ function createInitialSeed() {
         actor_role: 'DSGA',
         action: 'SEED_INIT',
         entity_type: 'system',
-        entity_id: 'demo',
+        entity_id: 'demo-v2',
         before_data: null,
-        after_data: { message: 'Ambiente Demo locale inizializzato' },
+        after_data: { message: 'Dati simulazione IIS Mattei-Garibaldi-Alfano e L.S. Mormanno inizializzati' },
         created_at: new Date().toISOString()
       }
     ]
@@ -270,6 +253,15 @@ function openDemoDb() {
   });
 }
 
+function validateEmployeeContract(emp, dateStr = toLocalDateStr()) {
+  if (emp.contract_start && dateStr < emp.contract_start) {
+    throw new Error(`Contratto non ancora attivo (decorrenza ${formatDateIT(emp.contract_start)}).`);
+  }
+  if (emp.contract_end && dateStr > emp.contract_end) {
+    throw new Error(`Contratto scaduto il ${formatDateIT(emp.contract_end)}. Rivolgersi alla Segreteria.`);
+  }
+}
+
 export class LocalDemoAdapter {
   async _load() {
     const db = await openDemoDb();
@@ -277,7 +269,7 @@ export class LocalDemoAdapter {
       const tx = db.transaction(STORE_STATE, 'readonly');
       const req = tx.objectStore(STORE_STATE).get('root');
       req.onsuccess = async () => {
-        if (req.result?.data) {
+        if (req.result?.data && req.result.data.seed_version === SEED_VERSION) {
           resolve(req.result.data);
         } else {
           const seed = createInitialSeed();
@@ -343,6 +335,8 @@ export class LocalDemoAdapter {
     if (!emp) throw new Error('Badge QR non riconosciuto o revocato.');
 
     const today = toLocalDateStr();
+    validateEmployeeContract(emp, today);
+
     const todayPunches = db.punches
       .filter((p) => p.employee_id === emp.id && p.work_date === today)
       .sort((a, b) => new Date(b.punched_at) - new Date(a.punched_at));
@@ -358,7 +352,7 @@ export class LocalDemoAdapter {
       },
       kiosk_plesso: { id: kiosk.plesso_id, name: plesso?.name || 'Plesso' },
       last_direction_today: todayPunches[0]?.direction || null,
-      autoconfirm_seconds: db.institute_settings.kiosk_autoconfirm_seconds ?? 4
+      autoconfirm_seconds: db.institute_settings.kiosk_autoconfirm_seconds ?? 60
     };
   }
 
@@ -370,11 +364,13 @@ export class LocalDemoAdapter {
     const emp = db.employees.find((e) => e.qr_token === payload.qr_token && e.active !== false);
     if (!emp) throw new Error('Badge QR non valido o revocato.');
 
+    const punchedAt = payload.punched_at || new Date().toISOString();
+    validateEmployeeContract(emp, toLocalDateStr(punchedAt));
+
     if (db.punches.some((p) => p.client_event_id === payload.client_event_id)) {
       return { ok: true, duplicate: true };
     }
 
-    const punchedAt = payload.punched_at || new Date().toISOString();
     const needsApproval = ['LATE_IN', 'EARLY_OUT', 'SLIPPED', 'OVERTIME'].includes(payload.reason);
     const punch = {
       id: uuid(),

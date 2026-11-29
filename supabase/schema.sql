@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS public.institute_settings (
   break_threshold_minutes integer NOT NULL DEFAULT 360 CHECK (break_threshold_minutes >= 240),
   break_duration_minutes integer NOT NULL DEFAULT 30 CHECK (break_duration_minutes >= 15 AND break_duration_minutes <= 90),
   break_mode text NOT NULL DEFAULT 'auto_deduct' CHECK (break_mode IN ('auto_deduct', 'qr_punch')),
-  kiosk_autoconfirm_seconds integer NOT NULL DEFAULT 4 CHECK (kiosk_autoconfirm_seconds >= 0 AND kiosk_autoconfirm_seconds <= 15),
+  kiosk_autoconfirm_seconds integer NOT NULL DEFAULT 60 CHECK (kiosk_autoconfirm_seconds >= 0 AND kiosk_autoconfirm_seconds <= 120),
   school_year_start_month integer NOT NULL DEFAULT 9,
   default_regime text NOT NULL DEFAULT '5x712' CHECK (default_regime IN ('5x712', '6x600')),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -65,6 +65,9 @@ CREATE TABLE IF NOT EXISTS public.employees (
   daily_minutes integer NOT NULL DEFAULT 432,
   work_days integer[] NOT NULL DEFAULT ARRAY[1,2,3,4,5],
   default_shift text NOT NULL DEFAULT 'MATTINA' CHECK (default_shift IN ('MATTINA', 'POMERIGGIO', 'MISTO')),
+  contract_type text NOT NULL DEFAULT 'TI' CHECK (contract_type IN ('TI', 'TD_3108', 'TD_3006', 'TD_BREVE')),
+  contract_start date,
+  contract_end date,
   qr_token text NOT NULL UNIQUE,
   qr_issued_at timestamptz NOT NULL DEFAULT now(),
   active boolean NOT NULL DEFAULT true,
@@ -230,6 +233,13 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'error', 'Badge QR non valido o revocato');
   END IF;
 
+  IF v_emp.contract_start IS NOT NULL AND CURRENT_DATE < v_emp.contract_start THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Contratto non ancora iniziato (decorrenza ' || to_char(v_emp.contract_start, 'DD/MM/YYYY') || ')');
+  END IF;
+  IF v_emp.contract_end IS NOT NULL AND CURRENT_DATE > v_emp.contract_end THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Contratto scaduto il ' || to_char(v_emp.contract_end, 'DD/MM/YYYY'));
+  END IF;
+
   SELECT name INTO v_plesso_name FROM public.plessi WHERE id = v_device.plesso_id;
 
   SELECT direction INTO v_last_dir
@@ -281,6 +291,13 @@ BEGIN
   SELECT * INTO v_emp FROM public.employees WHERE qr_token = p_qr_token AND active = true;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'error', 'Badge QR non valido o revocato');
+  END IF;
+
+  IF v_emp.contract_start IS NOT NULL AND CURRENT_DATE < v_emp.contract_start THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Contratto non ancora iniziato (decorrenza ' || to_char(v_emp.contract_start, 'DD/MM/YYYY') || ')');
+  END IF;
+  IF v_emp.contract_end IS NOT NULL AND CURRENT_DATE > v_emp.contract_end THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'Contratto scaduto il ' || to_char(v_emp.contract_end, 'DD/MM/YYYY'));
   END IF;
 
   v_status := CASE WHEN p_reason IN ('LATE_IN', 'EARLY_OUT', 'SLIPPED', 'OVERTIME') THEN 'PENDING' ELSE 'APPROVED' END;

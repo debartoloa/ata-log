@@ -191,16 +191,16 @@ function renderLoginScreen() {
         <form id="kiosk-activate-form">
           <div class="form-group">
             <label for="kiosk-token-input">Token Dispositivo Kiosk</label>
-            <input type="text" id="kiosk-token-input" value="${isDemo ? 'KIOSK-DEMO-CENTRALE' : ''}" placeholder="KIOSK-..." required>
+            <input type="text" id="kiosk-token-input" value="${isDemo ? 'KIOSK-MATTEI-01' : ''}" placeholder="KIOSK-..." required>
           </div>
           <div class="form-group">
             <label for="kiosk-plesso-label">Nome Plesso (etichetta locale)</label>
-            <input type="text" id="kiosk-plesso-label" value="${isDemo ? 'Sede Centrale' : ''}" placeholder="Es. Sede Centrale">
+            <input type="text" id="kiosk-plesso-label" value="${isDemo ? 'Sede Principale Mattei' : ''}" placeholder="Es. Sede Principale Mattei">
           </div>
           <div id="kiosk-act-error"></div>
           <button type="submit" class="btn btn-green btn-lg" style="width:100%;">Avvia Modalità Chiosco</button>
         </form>
-        ${isDemo ? '<p class="text-muted" style="margin-top:8px;">PIN uscita Kiosk demo: <strong>1234</strong> • Badge QR test: <code>ATA-DEMO-0001-MARIA</code></p>' : ''}
+        ${isDemo ? '<p class="text-muted" style="margin-top:8px;">PIN uscita Kiosk demo: <strong>1234</strong> • Badge QR test: <code>ATA-MATTEI-DEBARTOLO</code></p>' : ''}
       </div>
     </div>
   `;

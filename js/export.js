@@ -2,7 +2,7 @@
  * ATALog — Esportazione CSV (Excel IT UTF-8 BOM), Stampa Report PDF e Stampa Badge QR
  */
 
-import { formatMinutes, QUALIFICATIONS } from './config.js';
+import { formatMinutes, formatDateIT, QUALIFICATIONS, CONTRACT_TYPES } from './config.js';
 import { generateQrSvg } from './qr-gen.js';
 
 export function exportSummaryCSV(rows, periodLabel, plessiMap) {
@@ -11,6 +11,8 @@ export function exportSummaryCSV(rows, periodLabel, plessiMap) {
     'Nome',
     'Qualifica',
     'Plesso',
+    'Contratto',
+    'Scadenza Contratto',
     'Giorni Presenza',
     'Assenze Giustificate',
     'Assenze Non Giustificate',
@@ -34,6 +36,8 @@ export function exportSummaryCSV(rows, periodLabel, plessiMap) {
       e.first_name,
       QUALIFICATIONS[e.qualification] || e.qualification,
       plessiMap[e.plesso_id]?.name || '-',
+      CONTRACT_TYPES[e.contract_type || 'TI'] || e.contract_type || 'Tempo Indeterminato',
+      e.contract_end ? formatDateIT(e.contract_end) : '-',
       r.presentDays,
       r.justifiedAbsenceDays,
       r.missingDays,

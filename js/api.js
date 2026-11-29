@@ -169,7 +169,7 @@ export class SupabaseAdapter {
     const settingsArr = await this._fetch('/rest/v1/institute_settings?id=eq.1&select=kiosk_autoconfirm_seconds').catch(() => []);
     return {
       ...res,
-      autoconfirm_seconds: settingsArr?.[0]?.kiosk_autoconfirm_seconds ?? 4
+      autoconfirm_seconds: settingsArr?.[0]?.kiosk_autoconfirm_seconds ?? 60
     };
   }
 

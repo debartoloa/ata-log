@@ -53,8 +53,8 @@ ata-log/
 ## Avvio Rapido
 
 1. Apri l'app su GitHub Pages (`https://debartoloa.github.io/ata-log/`) oppure tramite un server statico locale.
-2. In **Modalità Demo Locale** puoi testare subito:
-   - **DSGA:** `dsga@scuola.edu.it` / `dsga1234`
+2. In **Modalità Demo Locale** (pre-caricata con i dati di simulazione per **IIS Mattei-Garibaldi-Alfano e L.S. Mormanno**, 4 plessi e 12 unità ATA inclusi contratti a tempo determinato) puoi testare subito:
+   - **DSGA (Dott.ssa Di Buono Maria):** `dsga@scuola.edu.it` / `dsga1234`
    - **Segreteria:** `segreteria@scuola.edu.it` / `segr1234`
-   - **Kiosk:** Token `KIOSK-DEMO-CENTRALE`, PIN uscita `1234`, Badge QR test `ATA-DEMO-0001-MARIA`
+   - **Kiosk:** Token `KIOSK-MATTEI-01` (oppure `KIOSK-ALFANO-01`, `KIOSK-GARIBALDI-01`, `KIOSK-MORMANNO-01`), PIN uscita `1234`, Badge QR test `ATA-MATTEI-DEBARTOLO` (contratto T.D. al 30/06/2027)
 3. Per l'uso in produzione a scuola, segui [`docs/SUPABASE_SETUP.md`](docs/SUPABASE_SETUP.md).

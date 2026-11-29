@@ -3,10 +3,17 @@
  */
 
 export const APP_NAME = 'ATALog';
-export const APP_VERSION = 'v1.0.0';
+export const APP_VERSION = 'v1.1.0';
 export const STORAGE_CONFIG_KEY = 'atalog_backend_config';
 export const KIOSK_CREDS_KEY = 'atalog_kiosk_device';
 export const SESSION_USER_KEY = 'atalog_session_user';
+
+export const CONTRACT_TYPES = {
+  TI: 'Tempo Indeterminato',
+  TD_3108: 'Tempo Determinato (31/08)',
+  TD_3006: 'Tempo Determinato (30/06)',
+  TD_BREVE: 'Supplenza Breve'
+};
 
 export const QUALIFICATIONS = {
   COLLABORATORE_SCOLASTICO: 'Collaboratore Scolastico',

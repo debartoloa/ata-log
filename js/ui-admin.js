@@ -6,6 +6,7 @@ import {
   APP_NAME,
   APP_VERSION,
   QUALIFICATIONS,
+  CONTRACT_TYPES,
   REGIMES,
   SHIFTS,
   PUNCH_REASONS,
@@ -470,19 +471,30 @@ export class AdminView {
     const plessiMap = this._plessiMap();
     const empMap = Object.fromEntries(employees.map((e) => [e.id, e]));
 
+    const today = toLocalDateStr();
     const rowsHtml = employees
-      .map((e) => `<tr>
-        <td><strong>${e.last_name} ${e.first_name}</strong><br><span class="text-muted">${QUALIFICATIONS[e.qualification] || e.qualification}</span></td>
-        <td>${plessiMap[e.plesso_id]?.name || '-'}</td>
-        <td>${REGIMES[e.regime_type]?.label || e.regime_type} (${e.weekly_hours}h)</td>
-        <td>${SHIFTS[e.default_shift] || e.default_shift}</td>
-        <td><span class="mono" style="font-size:12px;">${e.qr_token}</span></td>
-        <td class="flex-gap">
-          <button type="button" class="btn btn-sm btn-primary btn-show-qr" data-id="${e.id}">Badge QR</button>
-          <button type="button" class="btn btn-sm btn-outline btn-edit-emp" data-id="${e.id}">Modifica</button>
-          <button type="button" class="btn btn-sm btn-amber btn-regen-qr" data-id="${e.id}">Revoca QR</button>
-        </td>
-      </tr>`)
+      .map((e) => {
+        const cType = e.contract_type || 'TI';
+        let contractBadge = '<span class="badge badge-green">T.I.</span>';
+        if (cType !== 'TI') {
+          const isExpired = e.contract_end && today > e.contract_end;
+          const endTxt = e.contract_end ? `fino al ${formatDateIT(e.contract_end)}` : '';
+          contractBadge = `<span class="badge ${isExpired ? 'badge-red' : 'badge-amber'}">${CONTRACT_TYPES[cType] || cType} ${endTxt}</span>`;
+        }
+        return `<tr>
+          <td><strong>${e.last_name} ${e.first_name}</strong><br><span class="text-muted">${QUALIFICATIONS[e.qualification] || e.qualification}</span></td>
+          <td>${plessiMap[e.plesso_id]?.name || '-'}</td>
+          <td>${contractBadge}</td>
+          <td>${REGIMES[e.regime_type]?.label || e.regime_type} (${e.weekly_hours}h)</td>
+          <td>${SHIFTS[e.default_shift] || e.default_shift}</td>
+          <td><span class="mono" style="font-size:12px;">${e.qr_token}</span></td>
+          <td class="flex-gap">
+            <button type="button" class="btn btn-sm btn-primary btn-show-qr" data-id="${e.id}">Badge QR</button>
+            <button type="button" class="btn btn-sm btn-outline btn-edit-emp" data-id="${e.id}">Modifica</button>
+            <button type="button" class="btn btn-sm btn-amber btn-regen-qr" data-id="${e.id}">Revoca QR</button>
+          </td>
+        </tr>`;
+      })
       .join('');
 
     const absHtml = absences
@@ -510,7 +522,7 @@ export class AdminView {
       <div class="card">
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Dipendente</th><th>Plesso</th><th>Regime Orario</th><th>Turno</th><th>Token QR Opaco</th><th>Azioni</th></tr></thead>
+            <thead><tr><th>Dipendente</th><th>Plesso</th><th>Contratto</th><th>Regime Orario</th><th>Turno</th><th>Token QR Opaco</th><th>Azioni</th></tr></thead>
             <tbody>${rowsHtml}</tbody>
           </table>
         </div>
@@ -604,7 +616,7 @@ export class AdminView {
           <div class="form-row">
             <div class="form-group"><label>Nome Istituto</label><input type="text" id="set-inst-name" value="${settings.institute_name || ''}" required></div>
             <div class="form-group"><label>Tolleranza saldo (minuti)</label><input type="number" id="set-tol" min="0" max="30" value="${settings.tolerance_minutes ?? 5}"></div>
-            <div class="form-group"><label>Auto-conferma Kiosk (secondi)</label><input type="number" id="set-auto" min="0" max="15" value="${settings.kiosk_autoconfirm_seconds ?? 4}"></div>
+            <div class="form-group"><label>Auto-conferma Kiosk (secondi)</label><input type="number" id="set-auto" min="0" max="120" value="${settings.kiosk_autoconfirm_seconds ?? 60}"></div>
           </div>
           <div class="form-row">
             <div class="form-group">
@@ -786,6 +798,8 @@ export class AdminView {
     const qOpts = Object.entries(QUALIFICATIONS).map(([k, v]) => `<option value="${k}" ${emp?.qualification === k ? 'selected' : ''}>${v}</option>`).join('');
     const rOpts = Object.entries(REGIMES).map(([k, v]) => `<option value="${k}" ${emp?.regime_type === k ? 'selected' : ''}>${v.label}</option>`).join('');
     const sOpts = Object.entries(SHIFTS).map(([k, v]) => `<option value="${k}" ${emp?.default_shift === k ? 'selected' : ''}>${v}</option>`).join('');
+    const cOpts = Object.entries(CONTRACT_TYPES).map(([k, v]) => `<option value="${k}" ${(emp?.contract_type || 'TI') === k ? 'selected' : ''}>${v}</option>`).join('');
+    const isTi = (emp?.contract_type || 'TI') === 'TI';
 
     this.openModal(emp ? 'Modifica Dipendente ATA' : 'Nuovo Dipendente ATA', `<form id="emp-form">
       <div class="form-row">
@@ -797,6 +811,11 @@ export class AdminView {
         <div class="form-group"><label>Plesso</label><select id="ef-plesso">${pOpts}</select></div>
       </div>
       <div class="form-row">
+        <div class="form-group"><label>Tipo Contratto</label><select id="ef-contract">${cOpts}</select></div>
+        <div class="form-group"><label>Inizio Contratto</label><input type="date" id="ef-cstart" value="${emp?.contract_start || ''}" ${isTi ? 'disabled' : ''}></div>
+        <div class="form-group"><label>Scadenza Contratto</label><input type="date" id="ef-cend" value="${emp?.contract_end || ''}" ${isTi ? 'disabled' : ''}></div>
+      </div>
+      <div class="form-row">
         <div class="form-group"><label>Regime Orario</label><select id="ef-regime">${rOpts}</select></div>
         <div class="form-group"><label>Ore Settimanali</label><input type="number" step="0.5" id="ef-weekly" value="${emp?.weekly_hours ?? 36}" required></div>
         <div class="form-group"><label>Minuti Giornalieri Dovuti</label><input type="number" id="ef-daily" value="${emp?.daily_minutes ?? 432}" required></div>
@@ -804,6 +823,26 @@ export class AdminView {
       <div class="form-group"><label>Turno Predefinito</label><select id="ef-shift">${sOpts}</select></div>
       <button type="submit" class="btn btn-primary" style="width:100%;">Salva Dipendente</button>
     </form>`, () => {
+      const cSel = document.getElementById('ef-contract');
+      const cStart = document.getElementById('ef-cstart');
+      const cEnd = document.getElementById('ef-cend');
+      cSel.addEventListener('change', () => {
+        const val = cSel.value;
+        const disabled = val === 'TI';
+        cStart.disabled = disabled;
+        cEnd.disabled = disabled;
+        if (disabled) {
+          cStart.value = '';
+          cEnd.value = '';
+        } else {
+          const now = new Date();
+          const endYear = now.getMonth() + 1 >= 9 ? now.getFullYear() + 1 : now.getFullYear();
+          if (!cStart.value) cStart.value = toLocalDateStr(now);
+          if (val === 'TD_3006') cEnd.value = `${endYear}-06-30`;
+          else if (val === 'TD_3108') cEnd.value = `${endYear}-08-31`;
+        }
+      });
+
       document.getElementById('ef-regime').addEventListener('change', (e) => {
         const spec = REGIMES[e.target.value];
         if (spec) {
@@ -814,12 +853,16 @@ export class AdminView {
       document.getElementById('emp-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const regime = document.getElementById('ef-regime').value;
+        const cType = cSel.value;
         await this.repo.adapter.saveEmployee({
           ...(emp ? { id: emp.id } : {}),
           last_name: document.getElementById('ef-last').value.trim(),
           first_name: document.getElementById('ef-first').value.trim(),
           qualification: document.getElementById('ef-qual').value,
           plesso_id: document.getElementById('ef-plesso').value,
+          contract_type: cType,
+          contract_start: cType === 'TI' ? null : (cStart.value || null),
+          contract_end: cType === 'TI' ? null : (cEnd.value || null),
           regime_type: regime,
           weekly_hours: Number(document.getElementById('ef-weekly').value),
           daily_minutes: Number(document.getElementById('ef-daily').value),
