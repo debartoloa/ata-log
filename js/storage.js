@@ -330,7 +330,7 @@ function createInitialSeed() {
     { id: uuid(), employee_id: 'emp-fittipaldi', start_date: '2026-09-09', end_date: '2026-09-10', type: 'MALATTIA', note: 'Certificato medico prot. INPS #4412', created_at: '2026-09-09T07:30:00Z' },
     { id: uuid(), employee_id: 'emp-fittipaldi', start_date: '2026-09-22', end_date: '2026-09-23', type: 'MALATTIA', note: 'Certificato medico prot. INPS #4890', created_at: '2026-09-22T07:30:00Z' },
 
-    // Oggi (visibile subito in "Colpo d'occhio")
+    // Oggi (visibile subito in "Quadro Presenze")
     { id: uuid(), employee_id: 'emp-buccino', start_date: today, end_date: today, type: 'PERMESSO_104', note: 'Legge 104/92 mensile', created_at: new Date().toISOString() },
     { id: uuid(), employee_id: 'emp-fittipaldi', start_date: today, end_date: today, type: 'MALATTIA', note: 'Assenza per malattia comunicata', created_at: new Date().toISOString() }
   ];

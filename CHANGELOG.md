@@ -2,6 +2,12 @@
 
 Tutte le modifiche rilevanti a **ATALog** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
+## [v1.4.1] - 2026-11-29
+
+### Changed
+- Sostituito il titolo "Colpo d'occhio" con l'intestazione istituzionale **`QUADRO PRESENZE — [DATA]`** (`js/ui-admin.js`, `README.md`, `js/storage.js`).
+- Allineati su un'unica riga orizzontale su desktop/tablet il selettore plesso, `+ Timbratura Manuale` e `+ Giustificativo` tramite `.toolbar-row` e `.toolbar-actions` (`css/style.css`).
+
 ## [v1.4.0] - 2026-11-29
 
 ### Added

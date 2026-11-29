@@ -244,9 +244,9 @@ export class AdminView {
       .join('');
 
     container.innerHTML = `
-      <div class="flex-between" style="margin-bottom:14px;">
-        <h1 style="margin:0;font-size:22px;color:var(--navy);">Colpo d'occhio — ${formatDateIT(today)}</h1>
-        <div class="flex-gap">
+      <div class="toolbar-row">
+        <h1 style="margin:0;font-size:21px;color:var(--navy);letter-spacing:0.2px;">QUADRO PRESENZE — ${formatDateIT(today)}</h1>
+        <div class="toolbar-actions">
           ${this._plessoFilterHtml()}
           <button type="button" id="btn-new-manual-punch" class="btn btn-primary btn-sm">+ Timbratura Manuale</button>
           <button type="button" id="btn-new-absence" class="btn btn-outline btn-sm">+ Giustificativo</button>

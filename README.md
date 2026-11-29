@@ -10,7 +10,7 @@ Progressive Web App (PWA) Open Source in **Vanilla HTML5 / CSS3 / JS ES6+ (zero 
   - Pulsanti ad alto contrasto per *Orario Scivolato*, *Prolungamento / Straordinario*, *Ingresso Posticipato*, *Uscita Anticipata / Permesso*, *Pausa*, *Servizio Esterno / Altro Plesso* + nota rapida.
   - Coda offline resiliente su **IndexedDB** + **Service Worker** (zero duplicati tramite `client_event_id` UUID).
 - **Dashboard Segreteria & DSGA (RBAC):**
-  - **Colpo d'occhio giornaliero:** distinzione immediata tra Presenti, Assenti giustificati, Non ancora entrati/Anomalie e Straordinari.
+  - **Quadro Presenze giornaliero:** distinzione immediata tra Presenti, Assenti giustificati, Non ancora entrati/Anomalie e Straordinari.
   - **Motore Orario al minuto esatto:** supporto regimi `5×7h12`, `6×6h00`, part-time, periodi calendario flessibili 5/6 giorni, tolleranza DSGA configurabile (default 5 min), pausa obbligatoria automatica o via QR.
   - **Riepiloghi & Export:** aggregazioni su Giorno, Settimana, Mese e Anno Scolastico (1° set – 31 ago), export CSV Excel (UTF-8 BOM) e stampa/PDF.
   - **Validazioni DSGA & Audit Log:** approvazione/respingimento richieste, rettifiche manuali tracciate, gestione anagrafica, giustificativi, revoca/stampa badge QR opachi.
