@@ -2,6 +2,12 @@
 
 Tutte le modifiche rilevanti a **ATALog** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
+## [v1.2.2] - 2026-11-29
+
+### Added
+- Navigazione giorno per giorno (`<`, date picker con giorno della settimana e badge `Oggi`, `>`, pulsante rapido `Oggi` e salto all'ultimo giorno con timbrature disponibili) nella sezione **Ultime Timbrature Registrate** (`js/ui-admin.js`, `css/style.css`).
+- Nuova colonna **`DELTA MINUTI`** al netto della tolleranza DSGA (`calculatePunchDeltaMinutes` in `js/time-engine.js`) con badge semantici (`+N min`, `-N min`, `0 min`) e gestione corretta dell'**Orario Scivolato**.
+
 ## [v1.2.1] - 2026-11-29
 
 ### Changed

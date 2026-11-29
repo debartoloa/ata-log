@@ -393,3 +393,38 @@ export function calculatePeriodAggregates(
 
   return { range, rows };
 }
+
+/**
+ * Calcola il delta in minuti di una singola timbratura al netto della tolleranza DSGA.
+ *  - OUT: usa il saldo giornaliero del turno completato (gestisce Orario Scivolato e pausa).
+ *  - IN: confronta con inizio turno standard (08:00 mattina / 13:30 pomeriggio),
+ *        azzerando se SLIPPED o entro la soglia di tolleranza.
+ */
+export function calculatePunchDeltaMinutes(punch, employee, dailySummary = null, settings = {}) {
+  const tolerance = Number(settings.tolerance_minutes ?? 5);
+  if (!punch) return 0;
+
+  if (punch.direction === 'BREAK_OUT' || punch.direction === 'BREAK_IN') {
+    return 0;
+  }
+
+  if (punch.direction === 'OUT') {
+    if (dailySummary && dailySummary.status === 'COMPLETED') {
+      return dailySummary.balanceMinutes;
+    }
+    return 0;
+  }
+
+  if (punch.direction === 'IN') {
+    if (punch.reason === 'SLIPPED' || dailySummary?.tags?.includes('SLIPPED')) {
+      return 0;
+    }
+    const d = new Date(punch.punched_at);
+    const actualMin = d.getHours() * 60 + d.getMinutes();
+    const expectedStartMin = employee?.default_shift === 'POMERIGGIO' ? 13 * 60 + 30 : 8 * 60;
+    const rawDelta = expectedStartMin - actualMin; // >0 anticipo, <0 ritardo
+    return Math.abs(rawDelta) <= tolerance ? 0 : rawDelta;
+  }
+
+  return 0;
+}

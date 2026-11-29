@@ -18,7 +18,7 @@ import {
   formatDateIT,
   toLocalDateStr
 } from './config.js';
-import { calculateDailySummary, calculatePeriodAggregates } from './time-engine.js';
+import { calculateDailySummary, calculatePeriodAggregates, calculatePunchDeltaMinutes } from './time-engine.js';
 import { generateQrSvg } from './qr-gen.js';
 import { exportSummaryCSV, printHtmlDocument, printBadgeCards } from './export.js';
 
@@ -37,6 +37,7 @@ export class AdminView {
     this.selectedPlesso = 'ALL';
     this.reportMode = 'month';
     this.reportDate = toLocalDateStr();
+    this.punchesDate = toLocalDateStr();
     this.bundle = null;
   }
 
@@ -347,10 +348,39 @@ export class AdminView {
   }
 
   _renderApprovalsTab(container) {
-    const { punches, employees, auditLogs } = this.bundle;
+    const { punches, employees, absences, settings, schedulePeriods, auditLogs } = this.bundle;
     const empMap = Object.fromEntries(employees.map((e) => [e.id, e]));
     const pending = punches.filter((p) => p.approval_status === 'PENDING');
-    const recent = punches.slice(0, 40);
+    const today = toLocalDateStr();
+    const targetDate = this.punchesDate || today;
+
+    const shiftDateStr = (dateStr, delta) => {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d + delta));
+      return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+    };
+
+    const weekdayLabel = new Date(`${targetDate}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'short' });
+    const formattedTarget = `${weekdayLabel.charAt(0).toUpperCase() + weekdayLabel.slice(1)} ${formatDateIT(targetDate)}`;
+
+    const dayPunches = punches
+      .filter((p) => p.work_date === targetDate)
+      .sort((a, b) => new Date(b.punched_at) - new Date(a.punched_at));
+
+    const lastAvailableDate = punches.length > 0
+      ? punches.reduce((maxD, p) => (p.work_date > maxD ? p.work_date : maxD), punches[0].work_date)
+      : null;
+
+    const summaryCache = {};
+    const getSummaryFor = (empId) => {
+      if (!(empId in summaryCache)) {
+        const emp = empMap[empId];
+        summaryCache[empId] = emp
+          ? calculateDailySummary(emp, targetDate, punches, absences, settings, schedulePeriods, today)
+          : null;
+      }
+      return summaryCache[empId];
+    };
 
     const pendingHtml = pending
       .map((p) => {
@@ -371,15 +401,23 @@ export class AdminView {
       })
       .join('');
 
-    const recentHtml = recent
+    const recentHtml = dayPunches
       .map((p) => {
         const emp = empMap[p.employee_id];
         const st = APPROVAL_STATUS[p.approval_status] || APPROVAL_STATUS.APPROVED;
+        const deltaMin = calculatePunchDeltaMinutes(p, emp, getSummaryFor(p.employee_id), settings);
+        const deltaBadge =
+          deltaMin > 0
+            ? `<span class="badge badge-blue">+${deltaMin} min</span>`
+            : deltaMin < 0
+              ? `<span class="badge badge-amber">${deltaMin} min</span>`
+              : '<span class="badge badge-neutral">0 min</span>';
         return `<tr>
           <td>${emp ? `${emp.last_name} ${emp.first_name}` : p.employee_id}</td>
-          <td>${formatDateIT(p.work_date)} ${formatTimeIT(p.punched_at)}</td>
-          <td>${p.direction}</td>
+          <td>${formatTimeIT(p.punched_at)}</td>
+          <td><span class="badge badge-${p.direction === 'IN' || p.direction === 'BREAK_IN' ? 'green' : 'red'}">${p.direction}</span></td>
           <td>${PUNCH_REASONS[p.reason]?.label || p.reason} ${p.is_manual ? '<span class="badge badge-neutral">Manuale</span>' : ''}</td>
+          <td>${deltaBadge}</td>
           <td><span class="badge ${st.badge}">${st.label}</span></td>
           <td>
             <button type="button" class="btn btn-sm btn-outline btn-del-punch" data-id="${p.id}">Elimina</button>
@@ -387,6 +425,13 @@ export class AdminView {
         </tr>`;
       })
       .join('');
+
+    const emptyDayHtml = `<tr><td colspan="7" style="padding:18px;text-align:center;">
+      <div class="text-muted" style="margin-bottom:8px;">Nessuna timbratura registrata per il giorno <strong>${formatDateIT(targetDate)}</strong>.</div>
+      ${lastAvailableDate && lastAvailableDate !== targetDate
+        ? `<button type="button" id="btn-jump-last-punch-day" class="btn btn-sm btn-outline">Vai all'ultimo giorno con timbrature (${formatDateIT(lastAvailableDate)})</button>`
+        : ''}
+    </td></tr>`;
 
     const auditHtml = (auditLogs || [])
       .slice(0, 25)
@@ -415,11 +460,28 @@ export class AdminView {
       </div>
 
       <div class="card">
-        <h3 class="card-title">Ultime Timbrature Registrate</h3>
+        <div class="card-title">
+          <span>Ultime Timbrature Registrate (${dayPunches.length})</span>
+          <div class="date-nav">
+            <button type="button" id="btn-punch-prev-day" class="date-nav-btn" aria-label="Giorno precedente" title="Giorno precedente">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <div class="date-nav-display" title="Clicca per scegliere una data">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <span>${formattedTarget}</span>
+              ${targetDate === today ? '<span class="badge badge-green">Oggi</span>' : ''}
+              <input type="date" id="punch-date-picker" class="date-picker-overlay" value="${targetDate}" aria-label="Seleziona data timbrature">
+            </div>
+            <button type="button" id="btn-punch-next-day" class="date-nav-btn" aria-label="Giorno successivo" title="Giorno successivo">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+            ${targetDate !== today ? '<button type="button" id="btn-punch-today" class="btn btn-sm btn-outline">Oggi</button>' : ''}
+          </div>
+        </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Dipendente</th><th>Data/Ora</th><th>Direzione</th><th>Causale</th><th>Stato</th><th>Azioni</th></tr></thead>
-            <tbody>${recentHtml}</tbody>
+            <thead><tr><th>Dipendente</th><th>Ora</th><th>Direzione</th><th>Causale</th><th>DELTA MINUTI</th><th>Stato</th><th>Azioni</th></tr></thead>
+            <tbody>${recentHtml || emptyDayHtml}</tbody>
           </table>
         </div>
       </div>
@@ -436,6 +498,30 @@ export class AdminView {
     `;
 
     document.getElementById('btn-add-manual-2').addEventListener('click', () => this._openManualPunchModal());
+    document.getElementById('btn-punch-prev-day').addEventListener('click', () => {
+      this.punchesDate = shiftDateStr(targetDate, -1);
+      this.render();
+    });
+    document.getElementById('btn-punch-next-day').addEventListener('click', () => {
+      this.punchesDate = shiftDateStr(targetDate, 1);
+      this.render();
+    });
+    document.getElementById('punch-date-picker').addEventListener('change', (e) => {
+      if (e.target.value) {
+        this.punchesDate = e.target.value;
+        this.render();
+      }
+    });
+    document.getElementById('btn-punch-today')?.addEventListener('click', () => {
+      this.punchesDate = today;
+      this.render();
+    });
+    document.getElementById('btn-jump-last-punch-day')?.addEventListener('click', () => {
+      if (lastAvailableDate) {
+        this.punchesDate = lastAvailableDate;
+        this.render();
+      }
+    });
     document.querySelectorAll('.btn-approve').forEach((btn) => {
       btn.addEventListener('click', async () => {
         this.setLoading(true, 'Aggiornamento validazione...');
