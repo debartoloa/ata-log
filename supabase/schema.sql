@@ -228,24 +228,24 @@ CREATE POLICY "dsga_write_periods" ON public.schedule_periods FOR ALL USING (pub
 CREATE POLICY "admin_read_plessi" ON public.plessi FOR SELECT USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA', 'AMMINISTRATIVO'));
 CREATE POLICY "dsga_write_plessi" ON public.plessi FOR ALL USING (public.current_user_role() = 'DSGA') WITH CHECK (public.current_user_role() = 'DSGA');
 
-CREATE POLICY "admin_read_profiles" ON public.profiles FOR SELECT USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
+CREATE POLICY "admin_read_profiles" ON public.profiles FOR SELECT USING (public.current_user_role() = 'DSGA');
 CREATE POLICY "dsga_write_profiles" ON public.profiles FOR ALL USING (public.current_user_role() = 'DSGA') WITH CHECK (public.current_user_role() = 'DSGA');
 
 CREATE POLICY "admin_read_employees" ON public.employees FOR SELECT USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA', 'AMMINISTRATIVO'));
-CREATE POLICY "segr_write_employees" ON public.employees FOR INSERT WITH CHECK (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
-CREATE POLICY "segr_update_employees" ON public.employees FOR UPDATE USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA')) WITH CHECK (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
-CREATE POLICY "segr_delete_employees" ON public.employees FOR DELETE USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
+CREATE POLICY "dsga_insert_employees" ON public.employees FOR INSERT WITH CHECK (public.current_user_role() = 'DSGA');
+CREATE POLICY "dsga_update_employees" ON public.employees FOR UPDATE USING (public.current_user_role() = 'DSGA') WITH CHECK (public.current_user_role() = 'DSGA');
+CREATE POLICY "dsga_delete_employees" ON public.employees FOR DELETE USING (public.current_user_role() = 'DSGA');
 
-CREATE POLICY "admin_read_kiosks" ON public.kiosk_devices FOR SELECT USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
+CREATE POLICY "admin_read_kiosks" ON public.kiosk_devices FOR SELECT USING (public.current_user_role() = 'DSGA');
 CREATE POLICY "dsga_write_kiosks" ON public.kiosk_devices FOR ALL USING (public.current_user_role() = 'DSGA') WITH CHECK (public.current_user_role() = 'DSGA');
 
 CREATE POLICY "admin_read_punches" ON public.punches FOR SELECT USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA', 'AMMINISTRATIVO'));
 CREATE POLICY "admin_insert_punches" ON public.punches FOR INSERT WITH CHECK (
-  public.current_user_role() IN ('DSGA', 'SEGRETERIA')
-  OR (public.current_user_role() = 'AMMINISTRATIVO' AND approval_status = 'PENDING')
+  public.current_user_role() = 'DSGA'
+  OR (public.current_user_role() IN ('SEGRETERIA', 'AMMINISTRATIVO') AND approval_status = 'PENDING')
 );
-CREATE POLICY "segr_update_punches" ON public.punches FOR UPDATE USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA')) WITH CHECK (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
-CREATE POLICY "segr_delete_punches" ON public.punches FOR DELETE USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
+CREATE POLICY "dsga_update_punches" ON public.punches FOR UPDATE USING (public.current_user_role() = 'DSGA') WITH CHECK (public.current_user_role() = 'DSGA');
+CREATE POLICY "dsga_delete_punches" ON public.punches FOR DELETE USING (public.current_user_role() = 'DSGA');
 
 CREATE POLICY "admin_all_absences" ON public.absences FOR ALL USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA', 'AMMINISTRATIVO')) WITH CHECK (public.current_user_role() IN ('DSGA', 'SEGRETERIA', 'AMMINISTRATIVO'));
 
@@ -254,13 +254,13 @@ CREATE POLICY "dsga_write_int_types" ON public.intensification_types FOR ALL USI
 
 CREATE POLICY "admin_read_intensifications" ON public.intensifications FOR SELECT USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA', 'AMMINISTRATIVO'));
 CREATE POLICY "admin_insert_intensifications" ON public.intensifications FOR INSERT WITH CHECK (
-  public.current_user_role() IN ('DSGA', 'SEGRETERIA')
-  OR (public.current_user_role() = 'AMMINISTRATIVO' AND approval_status = 'PENDING')
+  public.current_user_role() = 'DSGA'
+  OR (public.current_user_role() IN ('SEGRETERIA', 'AMMINISTRATIVO') AND approval_status = 'PENDING')
 );
-CREATE POLICY "segr_update_intensifications" ON public.intensifications FOR UPDATE USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA')) WITH CHECK (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
-CREATE POLICY "segr_delete_intensifications" ON public.intensifications FOR DELETE USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
+CREATE POLICY "dsga_update_intensifications" ON public.intensifications FOR UPDATE USING (public.current_user_role() = 'DSGA') WITH CHECK (public.current_user_role() = 'DSGA');
+CREATE POLICY "dsga_delete_intensifications" ON public.intensifications FOR DELETE USING (public.current_user_role() = 'DSGA');
 
-CREATE POLICY "admin_read_audit" ON public.audit_logs FOR SELECT USING (public.current_user_role() IN ('DSGA', 'SEGRETERIA'));
+CREATE POLICY "dsga_read_audit" ON public.audit_logs FOR SELECT USING (public.current_user_role() = 'DSGA');
 CREATE POLICY "admin_insert_audit" ON public.audit_logs FOR INSERT WITH CHECK (public.current_user_role() IN ('DSGA', 'SEGRETERIA', 'AMMINISTRATIVO'));
 
 -- ============================================================================

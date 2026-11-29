@@ -2,6 +2,13 @@
 
 Tutte le modifiche rilevanti a **ATALog** sono documentate in questo file secondo il formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/).
 
+## [v1.6.1] - 2026-11-29
+
+### Changed
+- **Restrizione RBAC per `SEGRETERIA` e `AMMINISTRATIVO`:**
+  - Riservata esclusivamente a **DSGA** (e **SUPERADMIN**) la gestione di **Personale ATA & Badge QR**, **Validazioni/Approvazioni**, **Audit Log** e **Impostazioni DSGA** (sia nella UI sia nelle policy RLS di `supabase/schema.sql` e nei guard di `js/storage.js` / `js/api.js`).
+  - `SEGRETERIA` e `AMMINISTRATIVO` mantengono l'accesso operativo a **Quadro Presenze** (`+ Timbratura Manuale`, `+ Giustificativo`, `+ Intensificazione`), **Consultazione Timbrature**, **Giustificativi & Assenze** e **Riepiloghi & Totali** (con Scheda Individuale, Stampa/PDF ed Export CSV), con `qr_token` mascherato nei payload.
+
 ## [v1.6.0] - 2026-11-29
 
 ### Added

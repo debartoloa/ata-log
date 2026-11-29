@@ -134,20 +134,23 @@ export class SupabaseAdapter {
   }
 
   async loadAdminBundle(actor = null) {
-    const isAmm = actor?.role === 'AMMINISTRATIVO';
+    const isDsga = actor?.role === 'DSGA' || actor?.role === 'SUPERADMIN';
+    const empSelect = isDsga
+      ? '*'
+      : 'id,first_name,last_name,qualification,plesso_id,regime_type,weekly_hours,daily_minutes,work_days,default_shift,contract_type,contract_start,contract_end,active';
     const [settingsArr, plessi, schedulePeriods, employees, punches, absences, intensificationTypes, intensifications, kiosks, profiles, auditLogs] =
       await Promise.all([
         this._fetch('/rest/v1/institute_settings?id=eq.1&select=*'),
         this._fetch('/rest/v1/plessi?order=name.asc&select=*'),
         this._fetch('/rest/v1/schedule_periods?order=start_date.desc&select=*'),
-        this._fetch('/rest/v1/employees?order=last_name.asc&select=*'),
+        this._fetch(`/rest/v1/employees?order=last_name.asc&select=${empSelect}`),
         this._fetch('/rest/v1/punches?order=punched_at.desc&limit=5000&select=*'),
         this._fetch('/rest/v1/absences?order=start_date.desc&select=*'),
         this._fetch('/rest/v1/intensification_types?order=name.asc&select=*').catch(() => []),
         this._fetch('/rest/v1/intensifications?order=work_date.desc&limit=2000&select=*').catch(() => []),
-        isAmm ? Promise.resolve([]) : this._fetch('/rest/v1/kiosk_devices?select=id,name,plesso_id,active,last_seen_at,created_at'),
-        isAmm ? Promise.resolve([]) : this._fetch('/rest/v1/profiles?order=email.asc&select=id,email,full_name,role,active'),
-        isAmm ? Promise.resolve([]) : this._fetch('/rest/v1/audit_logs?order=created_at.desc&limit=300&select=*')
+        isDsga ? this._fetch('/rest/v1/kiosk_devices?select=id,name,plesso_id,active,last_seen_at,created_at') : Promise.resolve([]),
+        isDsga ? this._fetch('/rest/v1/profiles?order=email.asc&select=id,email,full_name,role,active') : Promise.resolve([]),
+        isDsga ? this._fetch('/rest/v1/audit_logs?order=created_at.desc&limit=300&select=*') : Promise.resolve([])
       ]);
 
     return {
@@ -240,7 +243,7 @@ export class SupabaseAdapter {
         client_event_id: crypto.randomUUID(),
         ...punchData,
         work_date: punchData.work_date || toLocalDateStr(punchData.punched_at),
-        approval_status: actor?.role === 'AMMINISTRATIVO' ? 'PENDING' : (punchData.approval_status || 'APPROVED'),
+        approval_status: actor?.role === 'DSGA' ? (punchData.approval_status || 'APPROVED') : 'PENDING',
         is_manual: true,
         created_by: actor.id
       };

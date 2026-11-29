@@ -123,7 +123,7 @@ export class AdminView {
         <button type="button" class="nav-tab ${this.activeTab === 'reports' ? 'active' : ''}" data-tab="reports">
           <span>Riepiloghi</span>
         </button>
-        ${this.isAmministrativo ? `
+        ${!this.isDsga ? `
           <button type="button" class="nav-tab ${this.activeTab === 'punches' ? 'active' : ''}" data-tab="punches">
             <span>Timbrature</span>
           </button>
@@ -137,7 +137,7 @@ export class AdminView {
           <button type="button" class="nav-tab ${this.activeTab === 'staff' ? 'active' : ''}" data-tab="staff">
             <span>Personale & QR</span>
           </button>
-          ${this.isDsga ? `<button type="button" class="nav-tab ${this.activeTab === 'settings' ? 'active' : ''}" data-tab="settings"><span>Impostazioni</span></button>` : ''}
+          <button type="button" class="nav-tab ${this.activeTab === 'settings' ? 'active' : ''}" data-tab="settings"><span>Impostazioni</span></button>
         `}
       </nav>
     `;
@@ -155,10 +155,10 @@ export class AdminView {
     const container = document.getElementById('admin-tab-content');
     if (this.activeTab === 'today') this._renderTodayTab(container);
     else if (this.activeTab === 'reports') this._renderReportsTab(container);
-    else if (this.activeTab === 'punches' && this.isAmministrativo) this._renderAmministrativoPunchesTab(container);
-    else if (this.activeTab === 'absences' && this.isAmministrativo) this._renderAmministrativoAbsencesTab(container);
-    else if (this.activeTab === 'approvals' && !this.isAmministrativo) this._renderApprovalsTab(container);
-    else if (this.activeTab === 'staff' && !this.isAmministrativo) this._renderStaffTab(container);
+    else if (this.activeTab === 'punches' && !this.isDsga) this._renderAmministrativoPunchesTab(container);
+    else if (this.activeTab === 'absences' && !this.isDsga) this._renderAmministrativoAbsencesTab(container);
+    else if (this.activeTab === 'approvals' && this.isDsga) this._renderApprovalsTab(container);
+    else if (this.activeTab === 'staff' && this.isDsga) this._renderStaffTab(container);
     else if (this.activeTab === 'settings' && this.isDsga) this._renderSettingsTab(container);
     else this._renderTodayTab(container);
   }

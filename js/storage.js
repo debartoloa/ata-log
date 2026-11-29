@@ -626,19 +626,21 @@ export class LocalDemoAdapter {
 
   async loadAdminBundle(actor = null) {
     const db = await this._load();
-    const isAmm = actor?.role === 'AMMINISTRATIVO';
+    const isDsga = actor?.role === 'DSGA' || actor?.role === 'SUPERADMIN';
     return {
       settings: db.institute_settings,
       plessi: db.plessi,
       schedulePeriods: db.schedule_periods,
-      employees: db.employees,
+      employees: isDsga
+        ? db.employees
+        : db.employees.map(({ qr_token, qr_issued_at, ...safeEmp }) => safeEmp),
       punches: db.punches,
       absences: db.absences,
       intensificationTypes: db.intensification_types || [],
       intensifications: db.intensifications || [],
-      kiosks: isAmm ? [] : db.kiosk_devices.map(({ pin, ...rest }) => rest),
-      profiles: isAmm ? [] : db.profiles.map(({ demo_pwd, ...rest }) => rest),
-      auditLogs: isAmm ? [] : db.audit_logs.slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      kiosks: isDsga ? db.kiosk_devices.map(({ pin, ...rest }) => rest) : [],
+      profiles: isDsga ? db.profiles.map(({ demo_pwd, ...rest }) => rest) : [],
+      auditLogs: isDsga ? db.audit_logs.slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at)) : []
     };
   }
 
@@ -727,7 +729,7 @@ export class LocalDemoAdapter {
   }
 
   async saveEmployee(emp, actor) {
-    assertRole(actor, ['DSGA', 'SUPERADMIN', 'SEGRETERIA'], 'Gestione Anagrafica ATA');
+    assertRole(actor, ['DSGA', 'SUPERADMIN'], 'Gestione Anagrafica ATA');
     const db = await this._load();
     if (emp.id) {
       const idx = db.employees.findIndex((e) => e.id === emp.id);
@@ -751,7 +753,7 @@ export class LocalDemoAdapter {
   }
 
   async regenerateQrToken(employeeId, actor) {
-    assertRole(actor, ['DSGA', 'SUPERADMIN', 'SEGRETERIA'], 'Rigenerazione Badge QR');
+    assertRole(actor, ['DSGA', 'SUPERADMIN'], 'Rigenerazione Badge QR');
     const db = await this._load();
     const emp = db.employees.find((e) => e.id === employeeId);
     if (!emp) throw new Error('Dipendente non trovato.');
@@ -767,7 +769,7 @@ export class LocalDemoAdapter {
     assertRole(actor, ['DSGA', 'SUPERADMIN', 'SEGRETERIA', 'AMMINISTRATIVO'], 'Inserimento Timbratura Manuale');
     const db = await this._load();
     if (punchData.id) {
-      assertRole(actor, ['DSGA', 'SUPERADMIN', 'SEGRETERIA'], 'Modifica Timbratura');
+      assertRole(actor, ['DSGA', 'SUPERADMIN'], 'Modifica Timbratura');
       const idx = db.punches.findIndex((p) => p.id === punchData.id);
       if (idx === -1) throw new Error('Timbratura non trovata.');
       const before = { ...db.punches[idx] };
@@ -778,7 +780,7 @@ export class LocalDemoAdapter {
         id: uuid(),
         client_event_id: uuid(),
         ...punchData,
-        approval_status: actor?.role === 'AMMINISTRATIVO' ? 'PENDING' : (punchData.approval_status || 'APPROVED'),
+        approval_status: actor?.role === 'DSGA' || actor?.role === 'SUPERADMIN' ? (punchData.approval_status || 'APPROVED') : 'PENDING',
         is_manual: true,
         created_by: actor.id,
         created_at: new Date().toISOString()
@@ -791,7 +793,7 @@ export class LocalDemoAdapter {
   }
 
   async deletePunch(punchId, actor) {
-    assertRole(actor, ['DSGA', 'SUPERADMIN', 'SEGRETERIA'], 'Eliminazione Timbratura');
+    assertRole(actor, ['DSGA', 'SUPERADMIN'], 'Eliminazione Timbratura');
     const db = await this._load();
     const idx = db.punches.findIndex((p) => p.id === punchId);
     if (idx === -1) throw new Error('Timbratura non trovata.');
@@ -961,7 +963,7 @@ export class LocalDemoAdapter {
   }
 
   async deleteIntensification(id, actor) {
-    assertRole(actor, ['DSGA', 'SUPERADMIN', 'SEGRETERIA'], 'Eliminazione Intensificazione');
+    assertRole(actor, ['DSGA', 'SUPERADMIN'], 'Eliminazione Intensificazione');
     const db = await this._load();
     const idx = (db.intensifications || []).findIndex((x) => x.id === id);
     if (idx !== -1) {
